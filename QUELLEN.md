@@ -1,4 +1,4 @@
-# Quellen & Lizenzen
+# KrümelOS – Quellen & Lizenzen
 
 Der Großteil dieser Firmware ist selbst geschrieben. Einige Teile stammen aber aus
 anderen Open-Source-Projekten oder beruhen auf deren Daten. Hier steht, was woher kommt.

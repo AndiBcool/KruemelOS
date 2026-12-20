@@ -34,6 +34,7 @@
 #include "morse.h"
 #include "einstsicherung.h"
 #include <Update.h>
+#define FW_NAME    "KrümelOS"       // Name der Firmware (Systemseite, GPX/WiGLE-Kennung als KruemelOS)
 #define FW_VERSION "1.0"            // bei jedem veroeffentlichten Stand erhoehen (spaeter: GitHub-Abgleich)
 static void einstellungenAufSd();
 #include "dtmf.h"
@@ -2154,11 +2155,11 @@ static void systemSeite() {
   // Rechts: QR-Code zum YouTube-Kanal. 33 Zeichen -> QR-Version 3 (29 Module),
   // 3 px je Modul = 87 px (~9 mm), 93 px Feld mit weissem Rand (1 Modul).
   bild.qrcode("youtube.com/@Denoflittletreasures", W - 4 - 93, KOPF + 2, 93, 1, false);
-  // Links (bis x ~137): Name zweizeilig, dann Firmware + Messwerte.
-  textLinks(bild, SCHRIFT_MITTEL, "Den of little", 8, 44, f);
-  textLinks(bild, SCHRIFT_MITTEL, "treasures", 8, 60, f);
-  textLinks(bild, SCHRIFT_KLEIN, "ADV-Firmware", 8, 74, inf);
-  textLinks(bild, SCHRIFT_KLEIN, T("mit Krümel", "with Krümel"), 8, 85, inf);
+  // Links (bis x ~137): Firmware-Name gross, darunter wofuer, dann Messwerte.
+  const Schrift &ns = textBreite(bild, SCHRIFT_GROSS, FW_NAME) <= 128 ? SCHRIFT_GROSS : SCHRIFT_MITTEL;
+  textLinks(bild, ns, FW_NAME, 8, 50, farbe().wahl);
+  textLinks(bild, SCHRIFT_KLEIN, T("Firmware für", "Firmware for"), 8, 70, inf);
+  textLinks(bild, SCHRIFT_KLEIN, "Cardputer ADV", 8, 82, inf);
   snprintf(t, sizeof t, T("RAM frei: %u KB", "RAM free: %u KB"), (unsigned)(ESP.getFreeHeap() / 1024));
   textLinks(bild, SCHRIFT_KLEIN, t, 8, 96, f);
   snprintf(t, sizeof t, T("Läuft: %u:%02u min", "Uptime: %u:%02u min"), (unsigned)(sek / 60), (unsigned)(sek % 60));
@@ -2537,7 +2538,7 @@ static void btSeite() {
 
 static void btTippen() {
   String p = sd.leseDatei("/badble/start.txt");
-  if (!p.length()) p = "Hallo vom Cardputer ADV!\n";
+  if (!p.length()) p = "Hallo von KrümelOS!\n";
   bt.tippe(p);
   bt.meldung = T("Getippt.", "Typed.");
 }
@@ -2565,7 +2566,7 @@ static bool wigleDatei(String &datei, const char *art) {
   char p[64];
   snprintf(p, sizeof p, "/wardriving/%s_%04d%02d%02d_%02d%02d%02d.csv", art, g.date.year(), g.date.month(),
            g.date.day(), g.time.hour(), g.time.minute(), g.time.second());
-  if (!sd.anhaengen(p, "WigleWifi-1.6,appRelease=1.0,model=Cardputer ADV,release=1.0,device=Cardputer ADV,"
+  if (!sd.anhaengen(p, "WigleWifi-1.6,appRelease=KruemelOS " FW_VERSION ",model=Cardputer ADV,release=1.0,device=Cardputer ADV,"
                        "display=ST7789V2,board=ESP32-S3,brand=M5Stack,star=Sol,body=3,subBody=0")) return false;
   sd.anhaengen(p, "MAC,SSID,AuthMode,FirstSeen,Channel,Frequency,RSSI,CurrentLatitude,CurrentLongitude,"
                   "AltitudeMeters,AccuracyMeters,RCOIs,MfgrId,Type");
@@ -3109,7 +3110,7 @@ static void gpsTrackUmschalten() {
   if (!gps.fix()) { gpsMeldung = T("Erst Satelliten-Fix abwarten", "Wait for satellite fix first"); return; }
   const String kopf =
     "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-    "<gpx version=\"1.1\" creator=\"Cardputer ADV\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n"
+    "<gpx version=\"1.1\" creator=\"KruemelOS\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n"
     "<trk><name>Cardputer</name><trkseg>\n";
   gpsTrackDatei = sd.neuDatei("/tracks", "track", "gpx", kopf);
   if (!gpsTrackDatei.length()) { gpsMeldung = T("SD-Karte fehlt oder voll", "SD card missing or full"); return; }

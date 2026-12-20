@@ -1,6 +1,6 @@
-# Cardputer ADV – eigene Firmware
+# KrümelOS
 
-Eigene Firmware für den **M5Stack Cardputer ADV**: Funk- und Diagnose-Tools (WLAN-/BLE-/NFC-/IR-/Sub-GHz-Scan & -Test), **LoRa-Messaging**, Datei-Server und ein Meerschweinchen-Buddy („Krümel") — mit gut lesbarer UI. Privates **Lern- und Hobbyprojekt**.
+**KrümelOS** ist eine eigene Firmware für den **M5Stack Cardputer ADV**: Funk- und Diagnose-Tools (WLAN-/BLE-/NFC-/IR-/Sub-GHz-Scan & -Test), **LoRa-Messaging**, Datei-Server und ein Meerschweinchen-Buddy („Krümel") — mit gut lesbarer UI. Privates **Lern- und Hobbyprojekt**.
 
 ## Scope / Nutzung
 Alle Funk- und Sicherheitsfunktionen sind für **autorisierte Tests an eigener Hardware und eigenen Netzen** sowie zu **Lernzwecken** gedacht. Der Betrieb bestimmter Sendefunktionen kann je nach Land rechtlich eingeschränkt sein.
