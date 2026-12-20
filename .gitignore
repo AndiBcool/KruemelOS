@@ -1,0 +1,32 @@
+# PlatformIO
+.pio/
+.pioenvs/
+.piolibdeps/
+
+# Editor / IDE
+.vscode/
+.idea/
+
+# Build-/Temporärdateien
+*.bin
+*.elf
+*.map
+*.o
+*.a
+*.hex
+
+# Betriebssystem
+Thumbs.db
+.DS_Store
+
+# Backups (lokale Kopien, Git ersetzt sie)
+sicherungen/
+
+# Selbst erzeugte Testdateien
+testmusik/
+
+# Lokale Arbeitsnotizen (nicht veröffentlichen)
+CLAUDE.md
+firmware-plan.md
+AUDIO-LAB-PLAN.md
+testmusik/

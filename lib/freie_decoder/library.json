@@ -1,0 +1,6 @@
+{
+  "name": "freie_decoder",
+  "version": "1.0.0",
+  "description": "minimp3 (CC0), dr_flac und dr_wav (Public Domain / MIT-0)",
+  "build": { "unflags": "-Os", "flags": "-O2" }
+}

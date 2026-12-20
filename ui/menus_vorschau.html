@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cardputer ADV – Menüs, Symbole & Screens</title>
+<style>
+  :root{
+    --bg:#0B1120; --header:#1E3A6B; --text:#FFFFFF; --info:#9AA2B1;
+    --accent:#F4C01E; --seltext:#6B7280; --sub:#AFC0DE; --green:#4CC45A; --krumel:#9A6A3C;
+  }
+  body{margin:0;background:#0f0f14;color:#d8dbe2;font-family:system-ui,Segoe UI,Arial,sans-serif;padding:24px}
+  h1{font-size:18px;margin:0 0 4px}
+  h2{font-size:14px;margin:26px 0 12px;color:#aeb4bf;border-bottom:1px solid #26262e;padding-bottom:6px}
+  p.intro{color:#9aa0ac;margin:0 0 8px;font-size:13px;max-width:780px}
+  .icons{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:12px}
+  .icon{background:#17171d;border:1px solid #26262e;border-radius:10px;padding:10px 6px;text-align:center}
+  .icon svg{width:46px;height:46px;display:block;margin:0 auto 6px}
+  .icon span{font-size:11px;color:#c7ccd6}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:22px}
+  .card{background:#17171d;border:1px solid #26262e;border-radius:12px;padding:12px}
+  .cap{font-size:12px;font-weight:600;color:#c7ccd6;margin:0 0 8px}
+  .cap small{display:block;font-weight:400;color:#80868f;margin-top:2px}
+  .screen{width:100%;aspect-ratio:240/135;border-radius:8px;overflow:hidden;box-shadow:0 2px 10px rgba(0,0,0,.4)}
+  .screen svg{display:block;width:100%;height:100%}
+  text{font-family:Helvetica,Arial,sans-serif}
+</style>
+</head>
+<body>
+<h1>Cardputer ADV – Menüs, Symbole & Screens</h1>
+<p class="intro">Freigegebener Stil. Hauptmenü = große Einzelkachel (Stil 0) mit Blätterpfeilen, alle Untermenüs im Balken-Stil, gewählt = graue Schrift/Symbol im Gelb. Kopfzeile: nur Akku-% (Symbol weggelassen). Musik & Krümel sind absichtlich NICHT dabei – die bleiben unverändert.</p>
+
+<!-- ICON-DEFINITIONEN -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <g id="ic_wlan"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M-10 -5 A13 13 0 0 1 10 -5"/><path d="M-6 -1 A8 8 0 0 1 6 -1"/></g><circle cx="0" cy="4" r="2.1" fill="currentColor"/></g>
+  <g id="ic_bt" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M0 -9 L0 9 M0 -9 L5.5 -4 L-5.5 4 M-5.5 -4 L5.5 4 L0 9"/></g>
+  <g id="ic_gps"><path d="M0 -10 C4.8 -10 8 -6.4 8 -2.2 C8 3 1.5 9.5 0 11 C-1.5 9.5 -8 3 -8 -2.2 C-8 -6.4 -4.8 -10 0 -10 Z" fill="currentColor"/><circle cx="0" cy="-2.4" r="3" fill="var(--hole,#0B1120)"/></g>
+  <g id="ic_uhr"><circle cx="0" cy="0" r="9.2" fill="var(--hole,#0B1120)" stroke="currentColor" stroke-width="2.2"/><g stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M0 0 L0 -5.5"/><path d="M0 0 L4 1.8"/></g></g>
+  <g id="ic_lora" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="0" cy="0" r="2.2" fill="currentColor" stroke="none"/><path d="M-4.5 -4.5 A6.5 6.5 0 0 0 -4.5 4.5"/><path d="M-9 -9 A13 13 0 0 0 -9 9"/><path d="M4.5 -4.5 A6.5 6.5 0 0 1 4.5 4.5"/><path d="M9 -9 A13 13 0 0 1 9 9"/></g>
+  <g id="ic_nfc"><rect x="-9.5" y="-8.5" width="11" height="17" rx="2.2" fill="none" stroke="currentColor" stroke-width="2.1"/><g fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 -5.5 A7.5 7.5 0 0 1 4 5.5"/><path d="M7.8 -9 A11.5 11.5 0 0 1 7.8 9"/></g></g>
+  <g id="ic_subghz" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M0 11 L0 -3"/><circle cx="0" cy="-5.5" r="2.4" fill="currentColor" stroke="none"/><path d="M-5 -10 A8.5 8.5 0 0 1 5 -10"/><path d="M-8.5 -13 A13 13 0 0 1 8.5 -13"/></g>
+  <g id="ic_ir"><rect x="-5.5" y="-10" width="11" height="20" rx="3.2" fill="currentColor"/><circle cx="0" cy="-6" r="1.7" fill="var(--hole,#0B1120)"/><g fill="var(--hole,#0B1120)"><circle cx="-2.4" cy="-1" r="1.2"/><circle cx="2.4" cy="-1" r="1.2"/><circle cx="-2.4" cy="3.2" r="1.2"/><circle cx="2.4" cy="3.2" r="1.2"/></g></g>
+  <g id="ic_mp3"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M-2 6 L-2 -8 L8 -10.5 L8 4"/></g><ellipse cx="-4.6" cy="6.4" rx="3.6" ry="2.9" fill="currentColor"/><ellipse cx="5.6" cy="4" rx="3.6" ry="2.9" fill="currentColor"/></g>
+  <g id="ic_buddy"><ellipse cx="0" cy="2" rx="9.5" ry="7.5" fill="currentColor"/><ellipse cx="-6" cy="-4.5" rx="2.4" ry="3" fill="currentColor"/><ellipse cx="6" cy="-4.5" rx="2.4" ry="3" fill="currentColor"/><circle cx="-3.4" cy="0.5" r="1.3" fill="var(--hole,#0B1120)"/><circle cx="3.4" cy="0.5" r="1.3" fill="var(--hole,#0B1120)"/><path d="M-1.6 4 L1.6 4 L0 6 Z" fill="var(--hole,#0B1120)"/></g>
+  <g id="ic_notiz"><rect x="-8" y="-9.5" width="16" height="19" rx="2.2" fill="none" stroke="currentColor" stroke-width="2.1"/><g stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M-4 -4.5 L4 -4.5"/><path d="M-4 0 L4 0"/><path d="M-4 4.5 L1.5 4.5"/></g></g>
+  <g id="ic_sd"><path d="M-7 -10 L4 -10 L7.5 -6.5 L7.5 10 L-7 10 Z" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"/><g stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M-3 -10 L-3 -6"/><path d="M0 -10 L0 -6"/><path d="M3 -9.5 L3 -6.5"/></g></g>
+  <g id="ic_einst"><g fill="currentColor"><rect x="-1.7" y="-11" width="3.4" height="22" rx="1.5"/><rect x="-1.7" y="-11" width="3.4" height="22" rx="1.5" transform="rotate(45)"/><rect x="-1.7" y="-11" width="3.4" height="22" rx="1.5" transform="rotate(90)"/><rect x="-1.7" y="-11" width="3.4" height="22" rx="1.5" transform="rotate(135)"/><circle cx="0" cy="0" r="7"/></g><circle cx="0" cy="0" r="2.8" fill="var(--hole,#0B1120)"/></g>
+  <g id="ic_search" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><circle cx="-2" cy="-2" r="6"/><path d="M2.5 2.5 L9 9"/></g>
+  <g id="ic_nodes"><g stroke="currentColor" stroke-width="1.9"><path d="M0 -6 L-6 5 M0 -6 L6 5 M-6 5 L6 5"/></g><g fill="currentColor"><circle cx="0" cy="-6" r="2.6"/><circle cx="-6" cy="5" r="2.6"/><circle cx="6" cy="5" r="2.6"/></g></g>
+  <g id="ic_radar"><g fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M-9 6 A11 11 0 0 1 9 6"/><path d="M-5 6 A7 7 0 0 1 5 6"/><path d="M0 6 L6.5 -3.5"/></g><circle cx="0" cy="6" r="1.9" fill="currentColor"/></g>
+  <g id="ic_bulb"><circle cx="0" cy="-3" r="6.2" fill="none" stroke="currentColor" stroke-width="2.1"/><g stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M-2.6 5 L2.6 5"/><path d="M-2 8 L2 8"/></g></g>
+  <g id="ic_speaker"><path d="M-8 -3.5 L-3.5 -3.5 L2 -8.5 L2 8.5 L-3.5 3.5 L-8 3.5 Z" fill="currentColor"/><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M5 -4 A6 6 0 0 1 5 4"/><path d="M8 -7 A10 10 0 0 1 8 7"/></g></g>
+  <g id="ic_folder"><path d="M-9 -6 L-2 -6 L0 -3.5 L9 -3.5 L9 8 L-9 8 Z" fill="currentColor"/></g>
+  <g id="ic_file"><path d="M-6 -9 L3 -9 L7 -5 L7 9 L-6 9 Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M3 -9 L3 -5 L7 -5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></g>
+  <g id="ic_tv"><rect x="-10" y="-7" width="20" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M-4 9 L4 9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></g>
+</defs></svg>
+
+<!-- 1 · SYMBOLE -->
+<h2>1 · Alle Symbole</h2>
+<div class="icons">
+  <div class="icon"><svg viewBox="-14 -14 28 28" style="color:var(--accent)"><use href="#ic_wlan"/></svg><span>WLAN</span></div>
+  <div class="icon"><svg viewBox="-14 -14 28 28" style="color:var(--accent)"><use href="#ic_bt"/></svg><span>Bluetooth</span></div>
+  <div class="icon"><svg viewBox="-14 -14 28 28" style="color:var(--accent);--hole:#17171d"><use href="#ic_gps"/></svg><span>GPS</span></div>
+  <div class="icon"><svg viewBox="-14 -14 28 28" style="color:var(--accent);--hole:#17171d"><use href="#ic_uhr"/></svg><span>Uhr</span></div>
+  <div class="icon"><svg viewBox="-14 -14 28 28" style="color:var(--accent)"><use href="#ic_lora"/></svg><span>LoRa</span></div>
+  <div class="icon"><svg viewBox="-14 -14 28 28" style="color:var(--accent)"><use href="#ic_nfc"/></svg><span>NFC</span></div>
+  <div class="icon"><svg viewBox="-14 -14 28 28" style="color:var(--accent)"><use href="#ic_subghz"/></svg><span>Sub-GHz</span></div>
+  <div class="icon"><svg viewBox="-14 -14 28 28" style="color:var(--accent);--hole:#17171d"><use href="#ic_ir"/></svg><span>Infrarot</span></div>
+  <div class="icon"><svg viewBox="-14 -14 28 28" style="color:var(--accent)"><use href="#ic_mp3"/></svg><span>Musik</span></div>
+  <div class="icon"><svg viewBox="-14 -14 28 28" style="color:var(--accent);--hole:#17171d"><use href="#ic_buddy"/></svg><span>Buddy (Krümel)</span></div>
+  <div class="icon"><svg viewBox="-14 -14 28 28" style="color:var(--accent)"><use href="#ic_notiz"/></svg><span>Notizen</span></div>
+  <div class="icon"><svg viewBox="-14 -14 28 28" style="color:var(--accent)"><use href="#ic_sd"/></svg><span>SD-Karte</span></div>
+  <div class="icon"><svg viewBox="-14 -14 28 28" style="color:var(--accent);--hole:#17171d"><use href="#ic_einst"/></svg><span>Einstellungen</span></div>
+</div>
+
+<!-- 2 · HAUPTMENÜ + UNTERMENÜS -->
+<h2>2 · Hauptmenü &amp; Untermenüs</h2>
+<div class="grid">
+
+  <div class="card"><p class="cap">Hauptmenü – Einzelkachel (Stil 0)<small>langer Name passt sich an (schrumpft) · Pfeile ◀ ▶ · Punkte = Position</small></p><div class="screen"><svg viewBox="0 0 240 135">
+    <rect width="240" height="135" fill="var(--bg)"/><rect width="240" height="26" fill="var(--header)"/>
+    <text x="8" y="17" fill="var(--text)" font-size="13" font-weight="bold">Menü</text>
+    <text x="198" y="17" fill="var(--sub)" font-size="11" text-anchor="end">11:42</text>
+    <text x="232" y="17" fill="var(--sub)" font-size="11" font-weight="bold" text-anchor="end">87%</text>
+    <rect x="30" y="30" width="180" height="79" rx="10" fill="var(--bg)" stroke="var(--accent)" stroke-width="2"/>
+    <g transform="translate(120,55) scale(1.7)" style="color:var(--accent)"><use href="#ic_subghz"/></g>
+    <text x="120" y="98" fill="var(--text)" font-size="14" font-weight="bold" text-anchor="middle">Sub-GHz (CC1101)</text>
+    <path d="M16 61 l-6 8 l6 8" fill="none" stroke="var(--info)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M224 61 l6 8 l-6 8" fill="none" stroke="var(--info)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <g fill="var(--info)"><circle cx="70" cy="128" r="2"/><circle cx="80" cy="128" r="2"/><circle cx="90" cy="128" r="2"/><circle cx="100" cy="128" r="2"/><circle cx="110" cy="128" r="2"/><circle cx="120" cy="128" r="2"/><circle cx="130" cy="128" r="2"/><circle cx="140" cy="128" r="2"/><circle cx="150" cy="128" r="2"/><circle cx="160" cy="128" r="2"/><circle cx="170" cy="128" r="2"/><circle cx="180" cy="128" r="2"/></g><circle cx="60" cy="128" r="2" fill="var(--accent)"/>
+  </svg></div></div>
+
+  <div class="card"><p class="cap">WLAN – Untermenü (Balken)</p><div class="screen"><svg viewBox="0 0 240 135">
+    <rect width="240" height="135" fill="var(--bg)"/><rect width="240" height="26" fill="var(--header)"/>
+    <path d="M12 8 l-4 5 l4 5" fill="none" stroke="var(--sub)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="20" y="17" fill="var(--text)" font-size="13" font-weight="bold">WLAN</text>
+    <text x="232" y="17" fill="var(--sub)" font-size="11" font-weight="bold" text-anchor="end">87%</text>
+    <rect x="6" y="28" width="228" height="27" rx="7" fill="var(--accent)" stroke="var(--info)" stroke-width="2"/><g transform="translate(23,41.5) scale(0.82)" style="color:var(--seltext);--hole:#F4C01E"><use href="#ic_search"/></g><text x="42" y="41.5" fill="var(--seltext)" font-size="14" font-weight="bold" dominant-baseline="central">Netze suchen</text>
+    <rect x="6" y="58" width="228" height="27" rx="7" fill="var(--bg)" stroke="var(--accent)" stroke-width="2"/><g transform="translate(23,71.5) scale(0.82)" style="color:var(--accent)"><use href="#ic_nodes"/></g><text x="42" y="71.5" fill="var(--text)" font-size="14" font-weight="bold" dominant-baseline="central">Netzwerk-Tools</text>
+    <rect x="6" y="88" width="228" height="27" rx="7" fill="var(--bg)" stroke="var(--accent)" stroke-width="2"/><g transform="translate(23,101.5) scale(0.82)" style="color:var(--accent)"><use href="#ic_radar"/></g><text x="42" y="101.5" fill="var(--text)" font-size="14" font-weight="bold" dominant-baseline="central">Wardriving</text>
+  </svg></div></div>
+
+  <div class="card"><p class="cap">Bluetooth – Untermenü (Balken)</p><div class="screen"><svg viewBox="0 0 240 135">
+    <rect width="240" height="135" fill="var(--bg)"/><rect width="240" height="26" fill="var(--header)"/>
+    <path d="M12 8 l-4 5 l4 5" fill="none" stroke="var(--sub)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="20" y="17" fill="var(--text)" font-size="13" font-weight="bold">Bluetooth</text>
+    <text x="232" y="17" fill="var(--sub)" font-size="11" font-weight="bold" text-anchor="end">87%</text>
+    <rect x="6" y="28" width="228" height="27" rx="7" fill="var(--accent)" stroke="var(--info)" stroke-width="2"/><g transform="translate(23,41.5) scale(0.82)" style="color:var(--seltext);--hole:#F4C01E"><use href="#ic_search"/></g><text x="42" y="41.5" fill="var(--seltext)" font-size="14" font-weight="bold" dominant-baseline="central">Geräte suchen</text>
+    <rect x="6" y="58" width="228" height="27" rx="7" fill="var(--bg)" stroke="var(--accent)" stroke-width="2"/><g transform="translate(23,71.5) scale(0.82)" style="color:var(--accent)"><use href="#ic_radar"/></g><text x="42" y="71.5" fill="var(--text)" font-size="13" font-weight="bold" dominant-baseline="central">Wardriving</text>
+    <rect x="6" y="88" width="228" height="27" rx="7" fill="var(--bg)" stroke="var(--accent)" stroke-width="2"/><g transform="translate(23,101.5) scale(0.82)" style="color:var(--accent)"><use href="#ic_lora"/></g><text x="42" y="101.5" fill="var(--text)" font-size="14" font-weight="bold" dominant-baseline="central">Beacon senden</text>
+  </svg></div></div>
+
+  <div class="card"><p class="cap">Sub-GHz – Band wählen (Balken)</p><div class="screen"><svg viewBox="0 0 240 135">
+    <rect width="240" height="135" fill="var(--bg)"/><rect width="240" height="26" fill="var(--header)"/>
+    <path d="M12 8 l-4 5 l4 5" fill="none" stroke="var(--sub)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="20" y="17" fill="var(--text)" font-size="13" font-weight="bold">Sub-GHz: Band</text>
+    <text x="232" y="17" fill="var(--sub)" font-size="11" font-weight="bold" text-anchor="end">87%</text>
+    <rect x="6" y="28" width="228" height="27" rx="7" fill="var(--bg)" stroke="var(--accent)" stroke-width="2"/><g transform="translate(23,41.5) scale(0.82)" style="color:var(--accent)"><use href="#ic_subghz"/></g><text x="42" y="41.5" fill="var(--text)" font-size="14" font-weight="bold" dominant-baseline="central">315 MHz</text>
+    <rect x="6" y="58" width="228" height="27" rx="7" fill="var(--accent)" stroke="var(--info)" stroke-width="2"/><g transform="translate(23,71.5) scale(0.82)" style="color:var(--seltext)"><use href="#ic_subghz"/></g><text x="42" y="71.5" fill="var(--seltext)" font-size="14" font-weight="bold" dominant-baseline="central">433 MHz</text>
+    <rect x="6" y="88" width="228" height="27" rx="7" fill="var(--bg)" stroke="var(--accent)" stroke-width="2"/><g transform="translate(23,101.5) scale(0.82)" style="color:var(--accent)"><use href="#ic_subghz"/></g><text x="42" y="101.5" fill="var(--text)" font-size="14" font-weight="bold" dominant-baseline="central">868 MHz</text>
+  </svg></div></div>
+
+  <div class="card"><p class="cap">Infrarot – Untermenü (Balken)</p><div class="screen"><svg viewBox="0 0 240 135">
+    <rect width="240" height="135" fill="var(--bg)"/><rect width="240" height="26" fill="var(--header)"/>
+    <path d="M12 8 l-4 5 l4 5" fill="none" stroke="var(--sub)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="20" y="17" fill="var(--text)" font-size="13" font-weight="bold">Infrarot</text>
+    <text x="232" y="17" fill="var(--sub)" font-size="11" font-weight="bold" text-anchor="end">87%</text>
+    <rect x="6" y="28" width="228" height="27" rx="7" fill="var(--accent)" stroke="var(--info)" stroke-width="2"/><g transform="translate(23,41.5) scale(0.8)" style="color:var(--seltext)"><use href="#ic_tv"/></g><text x="42" y="41.5" fill="var(--seltext)" font-size="14" font-weight="bold" dominant-baseline="central">Fernseher</text>
+    <rect x="6" y="58" width="228" height="27" rx="7" fill="var(--bg)" stroke="var(--accent)" stroke-width="2"/><g transform="translate(23,71.5) scale(0.82)" style="color:var(--accent)"><use href="#ic_ir"/></g><text x="42" y="71.5" fill="var(--text)" font-size="14" font-weight="bold" dominant-baseline="central">Lernen</text>
+    <rect x="6" y="88" width="228" height="27" rx="7" fill="var(--bg)" stroke="var(--accent)" stroke-width="2"/><g transform="translate(23,101.5) scale(0.82)" style="color:var(--accent)"><use href="#ic_sd"/></g><text x="42" y="101.5" fill="var(--text)" font-size="14" font-weight="bold" dominant-baseline="central">SD: .ir abspielen</text>
+  </svg></div></div>
+
+  <div class="card"><p class="cap">Einstellungen (Balken + Status)<small>An = gelb · Aus = grau · Akku: % oder Symbol</small></p><div class="screen"><svg viewBox="0 0 240 135">
+    <rect width="240" height="135" fill="var(--bg)"/><rect width="240" height="26" fill="var(--header)"/>
+    <path d="M12 8 l-4 5 l4 5" fill="none" stroke="var(--sub)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="20" y="17" fill="var(--text)" font-size="13" font-weight="bold">Einstellungen</text>
+    <text x="232" y="17" fill="var(--sub)" font-size="11" font-weight="bold" text-anchor="end">87%</text>
+    <rect x="6" y="28" width="147" height="27" rx="7" fill="var(--accent)" stroke="var(--info)" stroke-width="2"/><g transform="translate(22,41.5) scale(0.8)" style="color:var(--seltext)"><use href="#ic_bulb"/></g><text x="40" y="41.5" fill="var(--seltext)" font-size="14" font-weight="bold" dominant-baseline="central">Licht</text>
+    <rect x="156" y="28" width="74" height="27" rx="7" fill="var(--bg)" stroke="var(--accent)" stroke-width="2"/><text x="193" y="41.5" fill="var(--text)" font-size="13" font-weight="bold" text-anchor="middle" dominant-baseline="central">80%</text>
+    <rect x="6" y="58" width="147" height="27" rx="7" fill="var(--bg)" stroke="var(--accent)" stroke-width="2"/><g transform="translate(22,71.5) scale(0.8)" style="color:var(--accent)"><use href="#ic_speaker"/></g><text x="40" y="71.5" fill="var(--text)" font-size="14" font-weight="bold" dominant-baseline="central">Ton</text>
+    <rect x="156" y="58" width="74" height="27" rx="7" fill="var(--accent)" stroke="var(--accent)" stroke-width="2"/><text x="193" y="71.5" fill="var(--seltext)" font-size="13" font-weight="bold" text-anchor="middle" dominant-baseline="central">An</text>
+    <rect x="6" y="88" width="147" height="27" rx="7" fill="var(--bg)" stroke="var(--accent)" stroke-width="2"/><g transform="translate(22,101.5) scale(0.72)" style="color:var(--accent);--hole:#0B1120"><use href="#ic_buddy"/></g><text x="40" y="101.5" fill="var(--text)" font-size="13" font-weight="bold" dominant-baseline="central">Krümeltöne</text>
+    <rect x="156" y="88" width="74" height="27" rx="7" fill="var(--bg)" stroke="var(--info)" stroke-width="2"/><text x="193" y="101.5" fill="var(--info)" font-size="13" font-weight="bold" text-anchor="middle" dominant-baseline="central">Aus</text>
+  </svg></div></div>
+
+</div>
+
+<!-- 3 · FEATURE-SCREENS (ohne Musik & Krümel – die bleiben unverändert) -->
+<h2>3 · Feature-Screens <small style="font-weight:400;color:#80868f">(Musik &amp; Krümel bleiben unverändert → nicht dabei)</small></h2>
+<div class="grid">
+
+  <div class="card"><p class="cap">GPS – Daten</p><div class="screen"><svg viewBox="0 0 240 135">
+    <rect width="240" height="135" fill="var(--bg)"/><rect width="240" height="26" fill="var(--header)"/>
+    <path d="M12 8 l-4 5 l4 5" fill="none" stroke="var(--sub)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="20" y="17" fill="var(--text)" font-size="13" font-weight="bold">GPS</text>
+    <text x="232" y="17" fill="var(--sub)" font-size="11" font-weight="bold" text-anchor="end">87%</text>
+    <rect x="6" y="30" width="228" height="22" rx="6" fill="var(--bg)" stroke="var(--accent)" stroke-width="2"/>
+    <g transform="translate(20,41) scale(0.7)" style="color:var(--accent);--hole:#0B1120"><use href="#ic_gps"/></g>
+    <text x="34" y="41" fill="var(--text)" font-size="12" font-weight="bold" dominant-baseline="central">3D-Fix</text>
+    <text x="228" y="41" fill="var(--accent)" font-size="12" font-weight="bold" text-anchor="end" dominant-baseline="central">9 Sats</text>
+    <g font-size="12" dominant-baseline="central">
+      <text x="10" y="64" fill="var(--info)">Breite</text><text x="230" y="64" fill="var(--text)" text-anchor="end" font-weight="bold">52.5200° N</text>
+      <text x="10" y="82" fill="var(--info)">Länge</text><text x="230" y="82" fill="var(--text)" text-anchor="end" font-weight="bold">13.4050° E</text>
+      <text x="10" y="100" fill="var(--info)">Höhe</text><text x="230" y="100" fill="var(--text)" text-anchor="end" font-weight="bold">34 m</text>
+      <text x="10" y="118" fill="var(--info)">Tempo</text><text x="230" y="118" fill="var(--text)" text-anchor="end" font-weight="bold">0.0 km/h</text>
+    </g>
+  </svg></div></div>
+
+  <div class="card"><p class="cap">Uhr</p><div class="screen"><svg viewBox="0 0 240 135">
+    <rect width="240" height="135" fill="var(--bg)"/><rect width="240" height="26" fill="var(--header)"/>
+    <path d="M12 8 l-4 5 l4 5" fill="none" stroke="var(--sub)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="20" y="17" fill="var(--text)" font-size="13" font-weight="bold">Uhr</text>
+    <text x="232" y="17" fill="var(--sub)" font-size="11" font-weight="bold" text-anchor="end">87%</text>
+    <text x="120" y="76" fill="var(--accent)" font-size="46" font-weight="bold" text-anchor="middle" dominant-baseline="central">11:42</text>
+    <text x="120" y="108" fill="var(--text)" font-size="14" text-anchor="middle" dominant-baseline="central">Freitag · 05.12.2026</text>
+  </svg></div></div>
+
+  <div class="card"><p class="cap">LoRa – Nachrichten</p><div class="screen"><svg viewBox="0 0 240 135">
+    <rect width="240" height="135" fill="var(--bg)"/><rect width="240" height="26" fill="var(--header)"/>
+    <path d="M12 8 l-4 5 l4 5" fill="none" stroke="var(--sub)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="20" y="17" fill="var(--text)" font-size="13" font-weight="bold">LoRa</text>
+    <text x="232" y="17" fill="var(--sub)" font-size="11" font-weight="bold" text-anchor="end">87%</text>
+    <rect x="8" y="32" width="150" height="22" rx="8" fill="#2B2F38"/><text x="18" y="43" fill="var(--text)" font-size="12" dominant-baseline="central">Treffpunkt um 18h?</text>
+    <rect x="92" y="60" width="140" height="22" rx="8" fill="var(--accent)"/><text x="102" y="71" fill="var(--seltext)" font-size="12" font-weight="bold" dominant-baseline="central">Bin dabei!</text>
+    <rect x="8" y="88" width="120" height="22" rx="8" fill="#2B2F38"/><text x="18" y="99" fill="var(--text)" font-size="12" dominant-baseline="central">Alles klar</text>
+    <rect x="6" y="113" width="228" height="18" rx="6" fill="var(--bg)" stroke="var(--info)" stroke-width="1.5"/><text x="12" y="122" fill="var(--info)" font-size="11" dominant-baseline="central">Nachricht schreiben…</text>
+  </svg></div></div>
+
+  <div class="card"><p class="cap">NFC</p><div class="screen"><svg viewBox="0 0 240 135">
+    <rect width="240" height="135" fill="var(--bg)"/><rect width="240" height="26" fill="var(--header)"/>
+    <path d="M12 8 l-4 5 l4 5" fill="none" stroke="var(--sub)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="20" y="17" fill="var(--text)" font-size="13" font-weight="bold">NFC</text>
+    <text x="232" y="17" fill="var(--sub)" font-size="11" font-weight="bold" text-anchor="end">87%</text>
+    <g transform="translate(120,62) scale(2.4)" style="color:var(--accent)"><use href="#ic_nfc"/></g>
+    <text x="120" y="104" fill="var(--text)" font-size="14" font-weight="bold" text-anchor="middle" dominant-baseline="central">Karte auflegen…</text>
+    <text x="120" y="123" fill="var(--info)" font-size="11" text-anchor="middle" dominant-baseline="central">Lesen · Schreiben · Emulieren</text>
+  </svg></div></div>
+
+  <div class="card"><p class="cap">Notizen – Editor</p><div class="screen"><svg viewBox="0 0 240 135">
+    <rect width="240" height="135" fill="var(--bg)"/><rect width="240" height="26" fill="var(--header)"/>
+    <path d="M12 8 l-4 5 l4 5" fill="none" stroke="var(--sub)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="20" y="17" fill="var(--text)" font-size="13" font-weight="bold">Notizen</text>
+    <text x="232" y="17" fill="var(--sub)" font-size="11" font-weight="bold" text-anchor="end">87%</text>
+    <rect x="6" y="30" width="228" height="99" rx="6" fill="#10172a" stroke="#223" stroke-width="1"/>
+    <g font-size="12" dominant-baseline="central" fill="var(--text)" font-family="monospace">
+      <text x="12" y="44">Einkauf:</text>
+      <text x="12" y="62">- Antenne 433MHz</text>
+      <text x="12" y="80">- microSD 32GB</text>
+      <text x="12" y="98">- Pogo-Pins<tspan fill="var(--accent)">&#9608;</tspan></text>
+    </g>
+  </svg></div></div>
+
+  <div class="card"><p class="cap">SD – Dateibrowser</p><div class="screen"><svg viewBox="0 0 240 135">
+    <rect width="240" height="135" fill="var(--bg)"/><rect width="240" height="26" fill="var(--header)"/>
+    <path d="M12 8 l-4 5 l4 5" fill="none" stroke="var(--sub)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="20" y="17" fill="var(--text)" font-size="13" font-weight="bold">SD: /</text>
+    <text x="232" y="17" fill="var(--sub)" font-size="11" font-weight="bold" text-anchor="end">87%</text>
+    <rect x="3" y="30" width="234" height="26" rx="6" fill="var(--accent)"/><g transform="translate(18,43) scale(0.72)" style="color:var(--seltext)"><use href="#ic_folder"/></g><text x="34" y="43" fill="var(--seltext)" font-size="13" font-weight="bold" dominant-baseline="central">logs/</text>
+    <g transform="translate(18,70) scale(0.72)" style="color:var(--accent)"><use href="#ic_folder"/></g><text x="34" y="70" fill="var(--text)" font-size="13" dominant-baseline="central">captures/</text>
+    <g transform="translate(18,96) scale(0.68)" style="color:var(--accent)"><use href="#ic_file"/></g><text x="34" y="96" fill="var(--text)" font-size="13" dominant-baseline="central">handshake.pcap</text>
+    <g transform="translate(18,120) scale(0.68)" style="color:var(--accent)"><use href="#ic_file"/></g><text x="34" y="120" fill="var(--text)" font-size="13" dominant-baseline="central">notiz.txt</text>
+    <rect x="235" y="30" width="3" height="40" rx="1.5" fill="var(--info)"/>
+  </svg></div></div>
+
+</div>
+</body>
+</html>

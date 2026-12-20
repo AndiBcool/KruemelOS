@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Cardputer ADV Icon-Set. Jedes Icon ist um (0,0) gezeichnet, ca. ±11 Einheiten.
+     currentColor = Icon-Farbe (normal: accent/gelb; gewählt: seltext/grau).
+     var(--hole) = ausgestanzte Fläche (= Kachel-Hintergrund).
+     In der Firmware per menuIcon() mit M5GFX nachzeichnen (fill*/draw* Primitive),
+     oder als kleine Bitmaps rastern. Skalierung in Stil 0 ~1.8, in Balken ~0.82. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28"><defs>
+  <g id="ic_wlan"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M-10 -5 A13 13 0 0 1 10 -5"/><path d="M-6 -1 A8 8 0 0 1 6 -1"/></g><circle cx="0" cy="4" r="2.1" fill="currentColor"/></g>
+  <g id="ic_bt" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M0 -9 L0 9 M0 -9 L5.5 -4 L-5.5 4 M-5.5 -4 L5.5 4 L0 9"/></g>
+  <g id="ic_gps"><path d="M0 -10 C4.8 -10 8 -6.4 8 -2.2 C8 3 1.5 9.5 0 11 C-1.5 9.5 -8 3 -8 -2.2 C-8 -6.4 -4.8 -10 0 -10 Z" fill="currentColor"/><circle cx="0" cy="-2.4" r="3" fill="var(--hole,#0B1120)"/></g>
+  <g id="ic_uhr"><circle cx="0" cy="0" r="9.2" fill="var(--hole,#0B1120)" stroke="currentColor" stroke-width="2.2"/><g stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M0 0 L0 -5.5"/><path d="M0 0 L4 1.8"/></g></g>
+  <g id="ic_lora" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="0" cy="0" r="2.2" fill="currentColor" stroke="none"/><path d="M-4.5 -4.5 A6.5 6.5 0 0 0 -4.5 4.5"/><path d="M-9 -9 A13 13 0 0 0 -9 9"/><path d="M4.5 -4.5 A6.5 6.5 0 0 1 4.5 4.5"/><path d="M9 -9 A13 13 0 0 1 9 9"/></g>
+  <g id="ic_nfc"><rect x="-9.5" y="-8.5" width="11" height="17" rx="2.2" fill="none" stroke="currentColor" stroke-width="2.1"/><g fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 -5.5 A7.5 7.5 0 0 1 4 5.5"/><path d="M7.8 -9 A11.5 11.5 0 0 1 7.8 9"/></g></g>
+  <g id="ic_subghz" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M0 11 L0 -3"/><circle cx="0" cy="-5.5" r="2.4" fill="currentColor" stroke="none"/><path d="M-5 -10 A8.5 8.5 0 0 1 5 -10"/><path d="M-8.5 -13 A13 13 0 0 1 8.5 -13"/></g>
+  <g id="ic_ir"><rect x="-5.5" y="-10" width="11" height="20" rx="3.2" fill="currentColor"/><circle cx="0" cy="-6" r="1.7" fill="var(--hole,#0B1120)"/><g fill="var(--hole,#0B1120)"><circle cx="-2.4" cy="-1" r="1.2"/><circle cx="2.4" cy="-1" r="1.2"/><circle cx="-2.4" cy="3.2" r="1.2"/><circle cx="2.4" cy="3.2" r="1.2"/></g></g>
+  <g id="ic_mp3"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M-2 6 L-2 -8 L8 -10.5 L8 4"/></g><ellipse cx="-4.6" cy="6.4" rx="3.6" ry="2.9" fill="currentColor"/><ellipse cx="5.6" cy="4" rx="3.6" ry="2.9" fill="currentColor"/></g>
+  <g id="ic_buddy"><ellipse cx="0" cy="2" rx="9.5" ry="7.5" fill="currentColor"/><ellipse cx="-6" cy="-4.5" rx="2.4" ry="3" fill="currentColor"/><ellipse cx="6" cy="-4.5" rx="2.4" ry="3" fill="currentColor"/><circle cx="-3.4" cy="0.5" r="1.3" fill="var(--hole,#0B1120)"/><circle cx="3.4" cy="0.5" r="1.3" fill="var(--hole,#0B1120)"/><path d="M-1.6 4 L1.6 4 L0 6 Z" fill="var(--hole,#0B1120)"/></g>
+  <g id="ic_notiz"><rect x="-8" y="-9.5" width="16" height="19" rx="2.2" fill="none" stroke="currentColor" stroke-width="2.1"/><g stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M-4 -4.5 L4 -4.5"/><path d="M-4 0 L4 0"/><path d="M-4 4.5 L1.5 4.5"/></g></g>
+  <g id="ic_sd"><path d="M-7 -10 L4 -10 L7.5 -6.5 L7.5 10 L-7 10 Z" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"/><g stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M-3 -10 L-3 -6"/><path d="M0 -10 L0 -6"/><path d="M3 -9.5 L3 -6.5"/></g></g>
+  <g id="ic_einst"><g fill="currentColor"><rect x="-1.7" y="-11" width="3.4" height="22" rx="1.5"/><rect x="-1.7" y="-11" width="3.4" height="22" rx="1.5" transform="rotate(45)"/><rect x="-1.7" y="-11" width="3.4" height="22" rx="1.5" transform="rotate(90)"/><rect x="-1.7" y="-11" width="3.4" height="22" rx="1.5" transform="rotate(135)"/><circle cx="0" cy="0" r="7"/></g><circle cx="0" cy="0" r="2.8" fill="var(--hole,#0B1120)"/></g>
+  <!-- Helfer -->
+  <g id="ic_search" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><circle cx="-2" cy="-2" r="6"/><path d="M2.5 2.5 L9 9"/></g>
+  <g id="ic_nodes"><g stroke="currentColor" stroke-width="1.9"><path d="M0 -6 L-6 5 M0 -6 L6 5 M-6 5 L6 5"/></g><g fill="currentColor"><circle cx="0" cy="-6" r="2.6"/><circle cx="-6" cy="5" r="2.6"/><circle cx="6" cy="5" r="2.6"/></g></g>
+  <g id="ic_radar"><g fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M-9 6 A11 11 0 0 1 9 6"/><path d="M-5 6 A7 7 0 0 1 5 6"/><path d="M0 6 L6.5 -3.5"/></g><circle cx="0" cy="6" r="1.9" fill="currentColor"/></g>
+  <g id="ic_bulb"><circle cx="0" cy="-3" r="6.2" fill="none" stroke="currentColor" stroke-width="2.1"/><g stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M-2.6 5 L2.6 5"/><path d="M-2 8 L2 8"/></g></g>
+  <g id="ic_speaker"><path d="M-8 -3.5 L-3.5 -3.5 L2 -8.5 L2 8.5 L-3.5 3.5 L-8 3.5 Z" fill="currentColor"/><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M5 -4 A6 6 0 0 1 5 4"/><path d="M8 -7 A10 10 0 0 1 8 7"/></g></g>
+  <g id="ic_folder"><path d="M-9 -6 L-2 -6 L0 -3.5 L9 -3.5 L9 8 L-9 8 Z" fill="currentColor"/></g>
+  <g id="ic_file"><path d="M-6 -9 L3 -9 L7 -5 L7 9 L-6 9 Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M3 -9 L3 -5 L7 -5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></g>
+  <g id="ic_tv"><rect x="-10" y="-7" width="20" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M-4 9 L4 9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></g>
+</defs></svg>

@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cardputer ADV – LoRa Chat</title>
+<style>
+  :root{--bg:#0B1120;--header:#1E3A6B;--text:#FFFFFF;--info:#9AA2B1;--accent:#F4C01E;--seltext:#6B7280;--sub:#AFC0DE;--green:#4CC45A;--bubble:#2B2F38;}
+  body{margin:0;background:#0f0f14;color:#d8dbe2;font-family:system-ui,Segoe UI,Arial,sans-serif;padding:24px}
+  h1{font-size:18px;margin:0 0 4px}
+  p.intro{color:#9aa0ac;margin:0 0 16px;font-size:13px;max-width:760px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:22px}
+  .card{background:#17171d;border:1px solid #26262e;border-radius:12px;padding:12px}
+  .cap{font-size:12px;font-weight:600;color:#c7ccd6;margin:0 0 8px}
+  .cap small{display:block;font-weight:400;color:#80868f;margin-top:2px}
+  .screen{width:100%;aspect-ratio:240/135;border-radius:8px;overflow:hidden;box-shadow:0 2px 10px rgba(0,0,0,.4)}
+  .screen svg{display:block;width:100%;height:100%}
+  text{font-family:Helvetica,Arial,sans-serif}
+</style>
+</head>
+<body>
+<h1>Cardputer ADV – LoRa Chat</h1>
+<p class="intro">Broadcast-Chat über das LoRa-Cap (SX1262). Eingehende Nachrichten links (grau) mit Absender &amp; Empfangsstärke (dBm), eigene rechts (gelb). Dazu die Ansichten „Geräte" und „Radar". Stil wie der Rest der Firmware, 240×135.</p>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <g id="ic_gps"><path d="M0 -10 C4.8 -10 8 -6.4 8 -2.2 C8 3 1.5 9.5 0 11 C-1.5 9.5 -8 3 -8 -2.2 C-8 -6.4 -4.8 -10 0 -10 Z" fill="currentColor"/><circle cx="0" cy="-2.4" r="3" fill="var(--hole,#0B1120)"/></g>
+  <g id="ic_send"><path d="M-8 -6 L8 0 L-8 6 L-4.5 0 Z" fill="currentColor"/></g>
+  <g id="ic_ant" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M0 7 L0 -3"/><circle cx="0" cy="-5" r="2" fill="currentColor" stroke="none"/><path d="M-4 -9 A7 7 0 0 1 4 -9"/></g>
+</defs></svg>
+
+<div class="grid">
+
+  <!-- CHAT -->
+  <div class="card"><p class="cap">LoRa – Chat<small>eingehend grau + Absender &amp; dBm · eigene gelb · Eingabe unten</small></p><div class="screen"><svg viewBox="0 0 240 135">
+    <rect width="240" height="135" fill="var(--bg)"/><rect width="240" height="26" fill="var(--header)"/>
+    <path d="M12 8 l-4 5 l4 5" fill="none" stroke="var(--sub)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="20" y="17" fill="var(--text)" font-size="13" font-weight="bold">LoRa – Chat</text>
+    <circle cx="168" cy="13" r="3" fill="var(--green)"/><text x="175" y="17" fill="var(--sub)" font-size="10">AN</text>
+    <text x="232" y="17" fill="var(--sub)" font-size="11" font-weight="bold" text-anchor="end">87%</text>
+
+    <!-- eingehend: Max -->
+    <text x="12" y="34" font-size="9" dominant-baseline="central"><tspan fill="var(--accent)" font-weight="bold">Max</tspan><tspan fill="var(--info)"> · −78 dBm</tspan></text>
+    <rect x="8" y="38" width="162" height="18" rx="9" fill="var(--bubble)"/>
+    <text x="16" y="47.5" fill="var(--text)" font-size="11" dominant-baseline="central">Treffpunkt um 18h?</text>
+
+    <!-- eigen: ich -->
+    <text x="232" y="62" font-size="9" fill="var(--info)" text-anchor="end" dominant-baseline="central">ich · 18:02</text>
+    <rect x="96" y="66" width="136" height="18" rx="9" fill="var(--accent)"/>
+    <text x="104" y="75.5" fill="var(--seltext)" font-size="11" font-weight="bold" dominant-baseline="central">Bin dabei! 👍</text>
+
+    <!-- eingehend: Lea -->
+    <text x="12" y="90" font-size="9" dominant-baseline="central"><tspan fill="var(--accent)" font-weight="bold">Lea</tspan><tspan fill="var(--info)"> · −91 dBm</tspan></text>
+    <rect x="8" y="94" width="140" height="18" rx="9" fill="var(--bubble)"/>
+    <text x="16" y="103.5" fill="var(--text)" font-size="11" dominant-baseline="central">Bis gleich!</text>
+
+    <!-- Eingabezeile -->
+    <rect x="6" y="114" width="198" height="17" rx="8" fill="var(--bg)" stroke="var(--info)" stroke-width="1.3"/>
+    <text x="13" y="122.5" fill="var(--info)" font-size="10" dominant-baseline="central">Nachricht… (0/60)</text>
+    <rect x="208" y="114" width="26" height="17" rx="8" fill="var(--accent)"/>
+    <g transform="translate(221,122.5) scale(0.8)" style="color:var(--seltext)"><use href="#ic_send"/></g>
+  </svg></div></div>
+
+  <!-- GERÄTE -->
+  <div class="card"><p class="cap">LoRa – Geräte<small>gefundene Stationen: Signal, dBm, GPS-Pin wenn Ort bekannt</small></p><div class="screen"><svg viewBox="0 0 240 135">
+    <rect width="240" height="135" fill="var(--bg)"/><rect width="240" height="26" fill="var(--header)"/>
+    <path d="M12 8 l-4 5 l4 5" fill="none" stroke="var(--sub)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="20" y="17" fill="var(--text)" font-size="13" font-weight="bold">LoRa – Geräte</text>
+    <text x="232" y="17" fill="var(--sub)" font-size="11" font-weight="bold" text-anchor="end">87%</text>
+
+    <!-- Max (gewählt, starkes Signal, Ort) -->
+    <rect x="6" y="30" width="228" height="27" rx="7" fill="var(--accent)" stroke="var(--info)" stroke-width="2"/>
+    <text x="14" y="43.5" fill="var(--seltext)" font-size="14" font-weight="bold" dominant-baseline="central">Max</text>
+    <g transform="translate(150,43.5) scale(0.6)" style="color:var(--seltext);--hole:#F4C01E"><use href="#ic_gps"/></g>
+    <g fill="var(--seltext)"><rect x="168" y="46" width="3" height="4"/><rect x="173" y="43" width="3" height="7"/><rect x="178" y="40" width="3" height="10"/><rect x="183" y="37" width="3" height="13"/></g>
+    <text x="228" y="43.5" fill="var(--seltext)" font-size="11" font-weight="bold" text-anchor="end" dominant-baseline="central">−78</text>
+
+    <!-- Lea (mittel, kein Ort) -->
+    <rect x="6" y="61" width="228" height="27" rx="7" fill="var(--bg)" stroke="var(--accent)" stroke-width="2"/>
+    <text x="14" y="74.5" fill="var(--text)" font-size="14" font-weight="bold" dominant-baseline="central">Lea</text>
+    <g><rect x="168" y="77" width="3" height="4" fill="var(--accent)"/><rect x="173" y="74" width="3" height="7" fill="var(--accent)"/><rect x="178" y="71" width="3" height="10" fill="#444"/><rect x="183" y="68" width="3" height="13" fill="#444"/></g>
+    <text x="228" y="74.5" fill="var(--info)" font-size="11" font-weight="bold" text-anchor="end" dominant-baseline="central">−91</text>
+
+    <!-- Fernstation (schwach, Ort) -->
+    <rect x="6" y="92" width="228" height="27" rx="7" fill="var(--bg)" stroke="var(--accent)" stroke-width="2"/>
+    <text x="14" y="105.5" fill="var(--text)" font-size="14" font-weight="bold" dominant-baseline="central">C3PO</text>
+    <g transform="translate(150,105.5) scale(0.6)" style="color:var(--accent);--hole:#0B1120"><use href="#ic_gps"/></g>
+    <g><rect x="168" y="108" width="3" height="4" fill="var(--accent)"/><rect x="173" y="105" width="3" height="7" fill="#444"/><rect x="178" y="102" width="3" height="10" fill="#444"/><rect x="183" y="99" width="3" height="13" fill="#444"/></g>
+    <text x="228" y="105.5" fill="var(--info)" font-size="11" font-weight="bold" text-anchor="end" dominant-baseline="central">−103</text>
+  </svg></div></div>
+
+  <!-- RADAR -->
+  <div class="card"><p class="cap">LoRa – Radar<small>eigene Position Mitte, Geräte nach Entfernung/Richtung (GPS)</small></p><div class="screen"><svg viewBox="0 0 240 135">
+    <rect width="240" height="135" fill="var(--bg)"/><rect width="240" height="26" fill="var(--header)"/>
+    <path d="M12 8 l-4 5 l4 5" fill="none" stroke="var(--sub)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="20" y="17" fill="var(--text)" font-size="13" font-weight="bold">LoRa – Radar</text>
+    <text x="232" y="17" fill="var(--sub)" font-size="11" font-weight="bold" text-anchor="end">87%</text>
+
+    <g fill="none" stroke="#2B2F38" stroke-width="1.3">
+      <circle cx="120" cy="82" r="16"/><circle cx="120" cy="82" r="32"/><circle cx="120" cy="82" r="47"/>
+    </g>
+    <line x1="120" y1="35" x2="120" y2="129" stroke="#1c2130" stroke-width="1"/><line x1="73" y1="82" x2="167" y2="82" stroke="#1c2130" stroke-width="1"/>
+    <!-- Sweep -->
+    <path d="M120 82 L120 35 A47 47 0 0 1 153 48 Z" fill="var(--accent)" opacity="0.10"/>
+    <!-- eigene Position -->
+    <circle cx="120" cy="82" r="3.5" fill="var(--accent)"/>
+    <!-- Geräte -->
+    <circle cx="137" cy="70" r="3" fill="var(--text)"/><text x="142" y="68" fill="var(--text)" font-size="9" dominant-baseline="central">Max</text>
+    <circle cx="98" cy="98" r="3" fill="var(--text)"/><text x="93" y="104" fill="var(--text)" font-size="9" text-anchor="end" dominant-baseline="central">Lea</text>
+    <circle cx="150" cy="112" r="3" fill="var(--info)"/><text x="155" y="114" fill="var(--info)" font-size="9" dominant-baseline="central">C3PO</text>
+    <text x="232" y="128" fill="var(--info)" font-size="9" text-anchor="end">Ring = 100 m</text>
+  </svg></div></div>
+
+</div>
+</body>
+</html>
