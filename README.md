@@ -2,6 +2,53 @@
 
 **KrümelOS** ist eine eigene Firmware für den **M5Stack Cardputer ADV**: Funk- und Diagnose-Tools (WLAN-/BLE-/NFC-/IR-/Sub-GHz-Scan & -Test), **LoRa-Messaging**, Datei-Server und ein Meerschweinchen-Buddy („Krümel") — mit gut lesbarer UI. Privates **Lern- und Hobbyprojekt**.
 
+## Funktionen
+
+| Bereich | Was es kann |
+|---|---|
+| **WLAN** | Netze suchen und verbinden, WLAN-Analyse (Kanäle, Signalstärke), Deauth-Wächter, Geräte im Netz finden, Wardriving mit Export für WiGLE |
+| **Bluetooth** | Geräte suchen, Tracker-Finder (AirTag & Co.), Skimmer- und Flipper-Erkennung, BLE-Tastatur und BLE-Fernbedienung, Bluetooth-Wardriving |
+| **GPS** | Standort, Satelliten mit Himmelsansicht, Kompass, „Nach Hause“ (Pfeil und Entfernung zu gespeicherten Zielen), Strecken als GPX |
+| **Uhr** | Uhrzeit (per WLAN oder GPS gestellt), Wecker, Weltzeit |
+| **LoRa** | Textchat mit öffentlichen und privaten Kanälen, Geräteliste und Radar |
+| **ESP-NOW** | Chat und Scanner direkt zwischen ESP32-Geräten, ganz ohne WLAN-Router |
+| **NFC** | Karten lesen, Card Check |
+| **Sub-GHz (CC1101)** | Signalstärke, Scanner, Aufnehmen und Senden, Abspielen von der SD-Karte (315/433/868 MHz) |
+| **Infrarot** | Fernbedienungs-Dateien im Flipper-Format, Codes lernen (mit Unit IR), „Alle TV aus“ |
+| **Musik** | MP3, WAV und FLAC von der SD-Karte, über Lautsprecher oder Kopfhörer |
+| **Audio Lab** | Analyzer, Frequenzdetektor, DTMF-Decoder, Morse (langsam), Klatsch-Licht, WAV-Recorder |
+| **Wasserwaage** | mit dem eingebauten Bewegungssensor (BMI270) |
+| **Buddy** | Meerschweinchen Krümel: füttern, streicheln, Level, Trophäen, Geheimraum mit Spiel, Fundstücken und Tagebuch. Krümel freut sich über gefundene Geräte und Netze. |
+| **Notizen** | Texte tippen und auf der SD-Karte speichern |
+| **SD-Karte** | Dateien ansehen, Datei-Transfer im Browser (WLAN oder eigener Hotspot), als USB-Stick am PC |
+| **Einstellungen** | Deutsch/Englisch, Helligkeit, große oder riesige Schrift, Farben, drei Menü-Stile, Ton, Firmware-Update von der SD-Karte |
+
+## So sieht es aus
+
+| | |
+|:---:|:---:|
+| <img src="docs/bilder/menue.png" width="360"><br>**Hauptmenü** – ein großes Feld pro Funktion, mit den Pfeiltasten blättern, Enter öffnet. Unten läuft ein kleiner Krümel mit. | <img src="docs/bilder/menue_kacheln.png" width="360"><br>**Menü als Kacheln** – alternativer Menü-Stil: Symbol links, Name rechts, Auswahl gelb. |
+| <img src="docs/bilder/menue_kruemel.png" width="360"><br>**Besuch im Menü** – wenn man eine Weile nichts drückt, schaut Krümel vorbei und sagt etwas. | <img src="docs/bilder/buddy.png" width="360"><br>**Buddy-Seite** – Krümel in seinem Zimmer, mit Level, Erfahrung, Hunger und Laune. Füttern mit `F`, streicheln mit `S`. |
+| <img src="docs/bilder/geheimraum.png" width="360"><br>**Krümels Geheimraum** – ab Level 4: Gurkenfangen-Spiel, Fundstücke und Tagebuch. | <img src="docs/bilder/musik.png" width="360"><br>**Musik** – spielt MP3, WAV und FLAC von der SD-Karte (Ordner `/Musik`). |
+| <img src="docs/bilder/einstellungen.png" width="360"><br>**Einstellungen** – links die Einstellung, rechts der Wert. Gelb = an, grau = aus. | <img src="docs/bilder/system.png" width="360"><br>**System** – Version, freier Speicher, Laufzeit, Akku und Update von der SD-Karte. |
+
+<details>
+<summary>English UI</summary>
+
+The whole firmware can be switched to English (Settings → Language). Only Krümel's speech bubbles stay German.
+
+| | |
+|:---:|:---:|
+| <img src="docs/bilder/menue_en.png" width="360"><br>**Main menu** | <img src="docs/bilder/menue_kacheln_en.png" width="360"><br>**Tile menu** |
+| <img src="docs/bilder/buddy_en.png" width="360"><br>**Buddy page** | <img src="docs/bilder/geheimraum_en.png" width="360"><br>**Secret room** |
+| <img src="docs/bilder/musik_en.png" width="360"><br>**Music player** | <img src="docs/bilder/einstellungen_en.png" width="360"><br>**Settings** |
+
+</details>
+
+Die Bilder werden am PC aus denselben Zeichenbefehlen wie in der Firmware erzeugt
+(`python werkzeuge/bildschirme.py`, braucht `pillow` und `qrcode`). So stimmen sie Pixel für Pixel mit
+dem Display überein und lassen sich nach UI-Änderungen schnell neu machen.
+
 ## Scope / Nutzung
 Alle Funk- und Sicherheitsfunktionen sind für **autorisierte Tests an eigener Hardware und eigenen Netzen** sowie zu **Lernzwecken** gedacht. Der Betrieb bestimmter Sendefunktionen kann je nach Land rechtlich eingeschränkt sein.
 
@@ -22,7 +69,8 @@ Alle Funk- und Sicherheitsfunktionen sind für **autorisierte Tests an eigener H
 - `lib/ed25519/` – Ed25519/X25519 (orlp/ed25519, zlib-Lizenz)
 - `ui/` – UI-Vorlagen & Spezifikation (`UI-SPEC.md`, Mockups, Icons)
 - `sd_vorlagen/` – Dateien für die SD-Karte (IR-Codes aus Flipper-IRDB, NFC-Vorlage)
-- `werkzeuge/` – Hilfsskripte (z. B. Umwandlung der Krümel-Sprites)
+- `werkzeuge/` – Hilfsskripte (Umwandlung der Krümel-Sprites, Bildschirmfotos für die README)
+- `docs/bilder/` – Bildschirmfotos für diese Seite
 - `platformio.ini` – Build-Konfiguration
 
 ## Lizenz

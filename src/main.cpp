@@ -2153,16 +2153,18 @@ static void systemSeite() {
   const uint32_t sek = millis() / 1000;
   char t[40];
   // Rechts: QR-Code zum YouTube-Kanal. 33 Zeichen -> QR-Version 3 (29 Module),
-  // 3 px je Modul = 87 px (~9 mm), 93 px Feld mit weissem Rand (1 Modul).
-  bild.qrcode("youtube.com/@Denoflittletreasures", W - 4 - 93, KOPF + 2, 93, 1, false);
+  // 3 px je Modul = 87 px (~9 mm), 91 px Feld mit weissem Rand. Endet bei y 118,
+  // damit die Umlaut-Punkte der Hilfezeile ("zurück") darunter sichtbar bleiben.
+  bild.qrcode("youtube.com/@Denoflittletreasures", W - 4 - 91, KOPF + 2, 91, 1, false);
   // Links (bis x ~137): Firmware-Name gross, darunter wofuer, dann Messwerte.
   const Schrift &ns = textBreite(bild, SCHRIFT_GROSS, FW_NAME) <= 128 ? SCHRIFT_GROSS : SCHRIFT_MITTEL;
   textLinks(bild, ns, FW_NAME, 8, 50, farbe().wahl);
   textLinks(bild, SCHRIFT_KLEIN, T("Firmware für", "Firmware for"), 8, 70, inf);
   textLinks(bild, SCHRIFT_KLEIN, "Cardputer ADV", 8, 82, inf);
-  snprintf(t, sizeof t, T("RAM frei: %u KB", "RAM free: %u KB"), (unsigned)(ESP.getFreeHeap() / 1024));
-  textLinks(bild, SCHRIFT_KLEIN, t, 8, 96, f);
+  // "Läuft" zuerst: seine Umlaut-Punkte brauchen Luft nach oben (sonst kleben sie an der Zeile darueber).
   snprintf(t, sizeof t, T("Läuft: %u:%02u min", "Uptime: %u:%02u min"), (unsigned)(sek / 60), (unsigned)(sek % 60));
+  textLinks(bild, SCHRIFT_KLEIN, t, 8, 96, f);
+  snprintf(t, sizeof t, T("RAM frei: %u KB", "RAM free: %u KB"), (unsigned)(ESP.getFreeHeap() / 1024));
   textLinks(bild, SCHRIFT_KLEIN, t, 8, 107, f);
   snprintf(t, sizeof t, T("Akku: %d mV", "Battery: %d mV"), akkuMillivolt());
   textLinks(bild, SCHRIFT_KLEIN, t, 8, 118, f);
@@ -3716,7 +3718,15 @@ static void mp3Seite() {
   rahmen(T("Musik", "Music"), uhr, "");
 
   // === Linker Kasten: Titelliste ===
-  const int LX = 2, LY = KOPF + 2, LW = 126, LH = H - LY - 2;
+  // Breite der Titelliste ergibt sich aus dem Tastenkasten rechts: dessen
+  // Beschriftungen (je Sprache verschieden lang) muessen ganz hineinpassen.
+  const int kw = 18;                                        // Breite einer Tastenkappe
+  const char *tListe = T("Liste", "List"), *tTitel = T("Titel", "Track");
+  const char *tEnter = "Enter", *tLeer = T("Leer", "Space");
+  const int bLinks  = max(textBreite(bild, SCHRIFT_KLEIN, tListe), textBreite(bild, SCHRIFT_KLEIN, tTitel));
+  const int bRechts = max(textBreite(bild, SCHRIFT_KLEIN, tEnter), textBreite(bild, SCHRIFT_KLEIN, tLeer));
+  const int rwSoll = 4 + kw + 2 + bLinks + 4 + kw + 2 + bRechts + 3;
+  const int LX = 2, LY = KOPF + 2, LW = min(126, W - 6 - rwSoll), LH = H - LY - 2;
   bild.fillRect(LX, LY, LW, LH, PAN);
   bild.drawRect(LX, LY, LW, LH, ORANGE);
   const int innenX = LX + 4, innenW = LW - 8 - 4;   // 4 px fuer Scrollbalken rechts
@@ -3780,49 +3790,45 @@ static void mp3Seite() {
   }
 
   // === Rechter Kasten unten: Bedientasten grafisch ===
+  // Pfeiltasten: Pfeile auf der Kappe, daneben die Funktion (Liste/Titel).
+  // Play/Stop/Lautstaerke: Symbol auf der Kappe, daneben die Taste.
   const int CY = EY + EH + 2, CH = H - CY - 2;
   bild.fillRect(RX, CY, RW, CH, PAN);
   bild.drawRect(RX, CY, RW, CH, GELB);
-  const int kw = 22, khh = 14, rh = CH / 3;
-  const int sp0 = RX + 4, sp1 = RX + RW / 2 + 2;
+  const int khh = 14, rh = CH / 3;
+  const int sp0 = RX + 4, sp1 = sp0 + kw + 2 + bLinks + 4;
 
-  // Zeichnet eine Tastenkappe mit Beschriftung rechts daneben.
-  auto kappe = [&](int x, int y, const char *fn) {
+  // Graue Tastenkappe mit Text rechts daneben.
+  auto kappe = [&](int x, int y, const char *taste) {
     bild.fillRoundRect(x, y, kw, khh, 3, GRAU);
-    textLinks(bild, SCHRIFT_KLEIN, fn, x + kw + 3, y + khh - 3, WEISS);
+    textLinks(bild, SCHRIFT_KLEIN, taste, x + kw + 2, y + khh - 3, WEISS);
   };
-  auto pfeilUD = [&](int x, int y) {               // hoch/runter
+  auto listeSym = [&](int x, int y) {              // Liste hoch/runter
     bild.fillTriangle(x + kw/2, y + 2, x + kw/2 - 3, y + 6, x + kw/2 + 3, y + 6, PAN);
     bild.fillTriangle(x + kw/2, y + khh - 2, x + kw/2 - 3, y + khh - 6, x + kw/2 + 3, y + khh - 6, PAN);
   };
-  auto pfeilLR = [&](int x, int y) {               // links/rechts
-    bild.fillTriangle(x + 4, y + khh/2, x + 9, y + khh/2 - 3, x + 9, y + khh/2 + 3, PAN);
-    bild.fillTriangle(x + kw - 4, y + khh/2, x + kw - 9, y + khh/2 - 3, x + kw - 9, y + khh/2 + 3, PAN);
+  auto titelSym = [&](int x, int y) {              // voriger/naechster Titel
+    bild.fillTriangle(x + 2, y + khh/2, x + 6, y + khh/2 - 4, x + 6, y + khh/2 + 4, PAN);
+    bild.fillTriangle(x + kw - 3, y + khh/2, x + kw - 7, y + khh/2 - 4, x + kw - 7, y + khh/2 + 4, PAN);
   };
-  auto enterSym = [&](int x, int y) {              // Return-Zeichen fuer Play
-    const int cy = y + khh/2;
-    bild.drawFastVLine(x + kw - 6, y + 3, khh/2 - 2, PAN);     // Riser rechts
-    bild.drawFastHLine(x + 6, cy, kw - 12, PAN);               // Schaft
-    bild.fillTriangle(x + 5, cy, x + 10, cy - 3, x + 10, cy + 3, PAN);   // Pfeilspitze links
+  auto playSym = [&](int x, int y) {               // Play/Pause: Dreieck + zwei Balken
+    bild.fillTriangle(x + 3, y + 3, x + 3, y + khh - 4, x + 8, y + khh/2, PAN);
+    bild.fillRect(x + 10, y + 3, 2, khh - 6, PAN);
+    bild.fillRect(x + 13, y + 3, 2, khh - 6, PAN);
   };
-  auto spaceSym = [&](int x, int y) {              // Leerzeichen-Symbol fuer Stop
-    const int yb = y + khh - 4;
-    bild.drawFastHLine(x + 5, yb, kw - 10, PAN);
-    bild.drawFastVLine(x + 5, yb - 3, 3, PAN);
-    bild.drawFastVLine(x + kw - 6, yb - 3, 3, PAN);
-  };
-  auto minusSym = [&](int x, int y) { bild.fillRect(x + kw/2 - 5, y + khh/2 - 1, 10, 3, PAN); };
-  auto plusSym  = [&](int x, int y) { minusSym(x, y); bild.fillRect(x + kw/2 - 1, y + khh/2 - 5, 3, 11, PAN); };
+  auto stopSym  = [&](int x, int y) { bild.fillRect(x + kw/2 - 3, y + khh/2 - 3, 6, 6, PAN); };
+  auto minusSym = [&](int x, int y) { bild.fillRect(x + kw/2 - 4, y + khh/2 - 1, 8, 3, PAN); };
+  auto plusSym  = [&](int x, int y) { minusSym(x, y); bild.fillRect(x + kw/2 - 1, y + khh/2 - 4, 3, 9, PAN); };
 
   int ry = CY + 3;
-  kappe(sp0, ry, T("Liste", "List")); pfeilUD(sp0, ry);       // Pfeile hoch/runter
-  kappe(sp1, ry, "Play");  enterSym(sp1, ry);      // Enter
+  kappe(sp0, ry, tListe);  listeSym(sp0, ry);       // Pfeile hoch/runter: Liste
+  kappe(sp1, ry, tEnter);  playSym(sp1, ry);        // Enter: Abspielen / Pause
   ry += rh;
-  kappe(sp0, ry, T("Titel", "Track")); pfeilLR(sp0, ry);       // Pfeile links/rechts
-  kappe(sp1, ry, "Stop");  spaceSym(sp1, ry);      // Leertaste
+  kappe(sp0, ry, tTitel);  titelSym(sp0, ry);       // Pfeile links/rechts: Titel
+  kappe(sp1, ry, tLeer);   stopSym(sp1, ry);        // Leertaste: Stop
   ry += rh;
-  kappe(sp0, ry, "]");     minusSym(sp0, ry);      // ] = leiser
-  kappe(sp1, ry, "\\");    plusSym(sp1, ry);       // \\ = lauter
+  kappe(sp0, ry, "]");     minusSym(sp0, ry);       // leiser
+  kappe(sp1, ry, "\\");    plusSym(sp1, ry);        // lauter
 }
 
 // --- Datei-Transfer per Web-GUI --------------------------------------
