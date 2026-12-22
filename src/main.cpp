@@ -3404,15 +3404,65 @@ static void textTail(const Schrift &s, const String &text, int x, int y0, int y1
 static uint8_t nfcEmuState = 255;   // zuletzt angezeigter Emulations-Zustand
 enum NfcFile : uint8_t { NF_AUS, NF_DATEI };   // Dump-Datei-Browser auf der NFC-Seite
 static NfcFile nfcFile = NF_AUS;
-// NFC-Startmenue: normales Lesen oder Card Check (eigener Eintrag).
-enum NfcModus : uint8_t { NM_MENU, NM_LESEN, NM_CARD };
+// NFC-Startmenue: Lesen (NFC-A), Card Check, NFC-B, NFC-F, NFC-V (je eigener Eintrag).
+enum NfcModus : uint8_t { NM_MENU, NM_LESEN, NM_CARD, NM_B, NM_F, NM_V };   // Reihenfolge wie im Menue
 static NfcModus nfcModus = NM_MENU;
 static int  nfcMenuWahl = 0;
 static bool nfcCcAuto = false;            // Card Check fuer die aufgelegte Karte schon gestartet
-static const char *NFC_MENU_TITEL[] = { "Karte lesen", "Card Check" };
-static const char *NFC_MENU_TITEL_EN[] = { "Read card", "Card Check" };
+static const char *NFC_MENU_TITEL[] = { "Karte lesen", "Card Check", "NFC-B Karten", "NFC-F FeliCa", "NFC-V ISO15693" };
+static const int NFC_MENU_N = 5;
+static const char *NFC_MENU_TITEL_EN[] = { "Read card", "Card Check", "NFC-B cards", "NFC-F FeliCa", "NFC-V ISO15693" };
 static const char *nfcMenuName(int i) { return sprache ? NFC_MENU_TITEL_EN[i] : NFC_MENU_TITEL[i]; }
 static int nfcFileWahl = 0;
+static bool nfcInfo = false;              // Detailseite offen (Anzeige eingefroren, Feld wird nicht abgefragt)
+static int  nfcInfoAb = 0;
+static const int NFC_INFO_ZEILEN = 2;
+static bool nfcAndere() { return nfcModus >= NM_B; }
+
+// Alle Karteninfos: Bezeichnung klein, Wert gross darunter, 2 je Seite (lesbar).
+static void nfcInfoSeite() {
+  const int n = nfc.infos.size();
+  char pos[12];
+  snprintf(pos, sizeof pos, "%d/%d", nfcInfoAb / NFC_INFO_ZEILEN + 1, (n + NFC_INFO_ZEILEN - 1) / NFC_INFO_ZEILEN);
+  rahmen(T("Karteninfo", "Card info"), pos, nfc.meldung.length() ? nfc.meldung.c_str()
+         : T("Hoch/Runter  S sich.  ESC", "Up/Down  S save  ESC"));
+  const int zeile = (H - KOPF - FUSS) / NFC_INFO_ZEILEN;
+  for (int i = 0; i < NFC_INFO_ZEILEN && nfcInfoAb + i < n; i++) {
+    const Nfc::Info &e = nfc.infos[nfcInfoAb + i];
+    const int y = KOPF + i * zeile;
+    textLinks(bild, SCHRIFT_KLEIN, e.name.c_str(), 8, y + 15, farbe().info);
+    const Schrift &s = textBreite(bild, SCHRIFT_MITTEL, e.wert.c_str()) <= W - 18 ? SCHRIFT_MITTEL : SCHRIFT_KLEIN;
+    textLinks(bild, s, e.wert.c_str(), 8, y + 35, farbe().text);
+  }
+  if (n > NFC_INFO_ZEILEN) {
+    const int hoehe = H - KOPF - FUSS, b = max(10, hoehe * NFC_INFO_ZEILEN / n);
+    bild.fillRect(W - 4, KOPF + (hoehe - b) * min(nfcInfoAb, n - NFC_INFO_ZEILEN) / (n - NFC_INFO_ZEILEN), 3, b, farbe().info);
+  }
+}
+
+// NFC-B / NFC-F / NFC-V: erkannte Karte (nur lesen).
+static void nfcAndereSeite() {
+  const uint16_t f = farbe().text, inf = farbe().info;
+  const char *titel = nfcModus == NM_B ? "NFC-B" : nfcModus == NM_F ? "NFC-F" : "NFC-V";
+  rahmen(titel, "", nfc.meldung.length() ? nfc.meldung.c_str()
+         : nfc.andereDa ? T("Enter Infos  S sich.  ESC", "Enter info  S save  ESC") : T("ESC zurück", "ESC back"));
+  if (!nfc.andereDa) {
+    textLinks(bild, SCHRIFT_MITTEL, T("Karte dranhalten", "Hold card close"), 8, 50, f);
+    textUmbruch(SCHRIFT_KLEIN,
+      nfcModus == NM_B ? T("ISO 14443-B: manche Ausweise und Fahrkarten.", "ISO 14443-B: some ID cards and tickets.")
+      : nfcModus == NM_F ? T("FeliCa: vor allem Karten aus Japan.", "FeliCa: mostly cards from Japan.")
+      : T("ISO 15693: Bücherei, Skipass, Etiketten.", "ISO 15693: library, ski pass, labels."), 8, 76, inf);
+    return;
+  }
+  textLinks(bild, SCHRIFT_KLEIN, nfcModus == NM_B ? T("Nummer (PUPI)", "Number (PUPI)")
+            : nfcModus == NM_F ? T("Nummer (IDm)", "Number (IDm)") : T("Nummer (UID)", "Number (UID)"), 8, 42, inf);
+  const Schrift &uf = textBreite(bild, SCHRIFT_GROSS, nfc.andereNr.c_str()) <= W - 16 ? SCHRIFT_GROSS
+                    : textBreite(bild, SCHRIFT_MITTEL, nfc.andereNr.c_str()) <= W - 16 ? SCHRIFT_MITTEL : SCHRIFT_KLEIN;
+  textLinks(bild, uf, nfc.andereNr.c_str(), 8, 64, f);
+  textLinks(bild, SCHRIFT_KLEIN, T("Typ", "Type"), 8, 84, inf);
+  const Schrift &tf = textBreite(bild, SCHRIFT_MITTEL, nfc.andereTyp.c_str()) <= W - 16 ? SCHRIFT_MITTEL : SCHRIFT_KLEIN;
+  textLinks(bild, tf, nfc.andereTyp.c_str(), 8, 104, f);
+}
 
 static void nfcSeite() {
   const uint16_t f = farbe().text, inf = farbe().info;
@@ -3450,9 +3500,11 @@ static void nfcSeite() {
   // Startmenue: Karte lesen / Card Check
   if (nfcModus == NM_MENU) {
     rahmen("NFC", "", T("Enter wählen   ESC zurück", "Enter select   ESC back"));
-    liste(2, nfcMenuWahl, nfcMenuName, nullptr, IC_NFC);
+    liste(NFC_MENU_N, nfcMenuWahl, nfcMenuName, nullptr, IC_NFC);
     return;
   }
+  if (nfcInfo) { nfcInfoSeite(); return; }
+  if (nfcAndere()) { nfcAndereSeite(); return; }
   // Card Check: eigene Bankkarte - nur Netz, Name, letzte 4 Ziffern, Ablauf.
   // Nichts davon wird gespeichert; Karte weg = Anzeige weg.
   if (nfcModus == NM_CARD) {
@@ -3486,7 +3538,7 @@ static void nfcSeite() {
   const bool ntag   = nfc.karteDa && nfc.sak == 0;
   rahmen(T("NFC lesen", "NFC read"), "", nfc.meldung.length() ? nfc.meldung.c_str()
          : !nfc.karteDa ? T("ESC zurück", "ESC back")
-         : nfc.sak != 0 ? T("S sich.  ESC", "S save  ESC")
+         : nfc.sak != 0 ? T("Enter Infos  S sich.  ESC", "Enter info  S save  ESC")
          : dumpDa ? T("D ausl.  K klon.  E emul.  ESC", "D dump  K clone  E emul.  ESC") : T("S sich.  D ausl.  E emul.  ESC", "S save  D dump  E emul.  ESC"));
   if (!nfc.karteDa) {
     textLinks(bild, SCHRIFT_MITTEL, T("Karte dranhalten", "Hold card close"), 8, 44, f);
@@ -3534,6 +3586,8 @@ static void nfcSeite() {
     textLinks(bild, SCHRIFT_KLEIN, T("Bankkarte? -> NFC > Card Check", "Bank card? -> NFC > Card Check"), 8, y + 18, inf);
   } else if (nfc.sak != 0) {
     textLinks(bild, SCHRIFT_KLEIN, T("Auslesen/Klonen/Emul. nur bei NTAG", "Dump/clone/emul. NTAG only"), 8, y + 18, inf);
+  } else {
+    textLinks(bild, SCHRIFT_KLEIN, T("Enter: alle Karteninfos", "Enter: all card info"), 8, y + 18, inf);
   }
 }
 
@@ -4364,9 +4418,14 @@ static void irSpeichern() {               // als Flipper-.ir, damit "SD: .ir abs
 static bool nfcDumpOffen = false;   // Dump angefordert, Speichern steht noch aus
 
 static void nfcSpeichern() {
-  char k[48];
-  snprintf(k, sizeof k, "ATQA: %04X\nSAK: %02X\n", nfc.atqa, nfc.sak);
-  const String p = sd.datei("/nfc", "karte", "UID: " + nfc.uid + "\nTyp: " + nfc.typ + "\n" + k);
+  String inhalt;
+  if (!nfcAndere()) {                       // NFC-A: Kopf wie bisher
+    char k[48];
+    snprintf(k, sizeof k, "ATQA: %04X\nSAK: %02X\n", nfc.atqa, nfc.sak);
+    inhalt = "UID: " + nfc.uid + "\nTyp: " + nfc.typ + "\n" + k + "\n";
+  }
+  for (const auto &e : nfc.infos) inhalt += e.name + ": " + e.wert + "\n";
+  const String p = sd.datei("/nfc", "karte", inhalt);
   nfc.meldung = p.length() ? T("Gespeichert: ", "Saved: ") + p : T("SD-Karte prüfen", "Check SD card");
 }
 
@@ -4660,7 +4719,7 @@ static void tasteVerarbeiten(const Taste &t) {
         espnow.ansicht = EspNowFunk::GERAETE; espnow.geraeteOben = 0; espnowChatOben = 0;
         if (espnow.starten()) espnow.scanStart();
       }
-      if (seite == S_NFC) { nfc.busExtern = &sd.spi(); nfc.starten(); nfcFile = NF_AUS; nfc.meldung = ""; nfcModus = NM_MENU; nfcMenuWahl = 0; }
+      if (seite == S_NFC) { nfc.busExtern = &sd.spi(); nfc.starten(); nfcFile = NF_AUS; nfc.meldung = ""; nfcModus = NM_MENU; nfcMenuWahl = 0; nfcInfo = false; }
       if (seite == S_SUBGHZ) { funkScreen = FUNK_BAND; }
       if (seite == S_IR) { ir.bgoneStop(); ir.bgoneIdx = 0; ir.modus = Infrarot::HAUPT; ir.haupt = 0; ir.markeOffen = false; ir.lernBereit = false; ir.meldung = ""; irFile = IRF_AUS; flip.meldung = ""; }
       // Spielt schon etwas: Liste steht bereits - NICHT neu einlesen (sonst
@@ -5016,14 +5075,32 @@ static void tasteVerarbeiten(const Taste &t) {
       if (zurueck || links) { nfc.emuStop(); nfcEmuState = 255; }
     } else {
     if (nfcModus == NM_MENU) {
-      if (hoch || runter) nfcMenuWahl ^= 1;
-      if (enter || rechts) { nfcModus = nfcMenuWahl ? NM_CARD : NM_LESEN; nfc.ccLoeschen(); nfcCcAuto = false; nfc.meldung = ""; }
+      if (hoch)   nfcMenuWahl = (nfcMenuWahl - 1 + NFC_MENU_N) % NFC_MENU_N;
+      if (runter) nfcMenuWahl = (nfcMenuWahl + 1) % NFC_MENU_N;
+      if (enter || rechts) { nfcModus = (NfcModus)(NM_LESEN + nfcMenuWahl); nfcInfo = false; nfc.ccLoeschen(); nfcCcAuto = false; nfc.meldung = ""; }
       if (zurueck || links) { nfc.beenden(); nfcDumpOffen = false; seite = S_MENUE; }
       return;
     }
     if (nfcModus == NM_CARD) {
       if ((z == 'c' || z == 'C') && nfc.karteDa && (nfc.sak & 0x20)) { nfc.ccLoeschen(); nfc.ccStart = true; }
       if (zurueck || links) { nfc.ccStart = false; nfc.ccLoeschen(); nfcModus = NM_MENU; }
+      return;
+    }
+    if (nfcInfo) {                          // Detailseite: blaettern, sichern, zurueck
+      const int letzte = ((int)nfc.infos.size() - 1) / NFC_INFO_ZEILEN * NFC_INFO_ZEILEN;   // seitenweise
+      if (hoch)   nfcInfoAb = max(0, nfcInfoAb - NFC_INFO_ZEILEN);
+      if (runter) nfcInfoAb = min(letzte, nfcInfoAb + NFC_INFO_ZEILEN);
+      if (z == 's') nfcSpeichern();
+      if (zurueck || links) { nfcInfo = false; nfc.meldung = ""; }
+      return;
+    }
+    if (enter && (nfcAndere() ? nfc.andereDa : nfc.karteDa) && !nfc.infos.empty()) {
+      nfcInfo = true; nfcInfoAb = 0; nfc.meldung = "";
+      return;
+    }
+    if (nfcAndere()) {                      // NFC-B/F/V: nur ansehen und sichern
+      if (z == 's' && nfc.andereDa) nfcSpeichern();
+      if (zurueck || links) { nfcModus = NM_MENU; nfc.meldung = ""; }
       return;
     }
     if (z == 's' && nfc.karteDa) nfcSpeichern();
@@ -5506,10 +5583,15 @@ void loop() {
     } else if (nfc.emuAktiv) {
       uint8_t st = nfc.emuTakt();
       if (st != nfcEmuState) { nfcEmuState = st; neu = true; }
+    } else if (nfcInfo) {
+      /* Detailseite: Anzeige bleibt stehen, auch wenn die Karte weg ist */
+    } else if (nfcAndere()) {
+      if (nfc.taktAndere(nfcModus == NM_B ? m5::nfc::NFC::B : nfcModus == NM_F ? m5::nfc::NFC::F : m5::nfc::NFC::V)) neu = true;
     } else if (nfc.takt()) neu = true;
     static bool nfcWar = false;                   // Fundstueck "Schluessel": erste gelesene Karte
-    if (nfc.karteDa && !nfcWar) buddy.finden(8);
-    nfcWar = nfc.karteDa;
+    const bool nfcDa = nfc.karteDa || nfc.andereDa;
+    if (nfcDa && !nfcWar) buddy.finden(8);
+    nfcWar = nfcDa;
     // Card Check: aufgelegte Bankkarte einmal automatisch pruefen.
     if (nfcModus == NM_CARD) {
       if (!nfc.karteDa) nfcCcAuto = false;

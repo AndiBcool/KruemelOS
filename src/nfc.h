@@ -7,10 +7,13 @@
 //  SPI: SCK G40 / MISO G39 / MOSI G14 (geteilt mit SD), NFC-CS G6
 //  (von der Lib automatisch verwaltet), IRQ G4, Cap-Strom POWER_EN G3.
 //  MIFARE Classic kann NICHT emuliert werden (Crypto1) - nur NTAG/UL.
+//  NFC-B / NFC-F (FeliCa) / NFC-V (ISO 15693): nur Erkennen + Infos, eigene
+//  Menuepunkte. takt() laeuft IMMER in NFC-A, taktAndere() in B/F/V.
 // =====================================================================
 #pragma once
 #include <Arduino.h>
 #include <SPI.h>
+#include <vector>
 #include <M5UnitUnified.h>
 #include <M5UnitUnifiedNFC.h>
 
@@ -47,6 +50,15 @@ public:
   String ccNetz, ccLabel, ccEnde4, ccGueltig, ccFehler;
   void ccLoeschen() { ccFertig = false; ccNetz = ccLabel = ccEnde4 = ccGueltig = ccFehler = ""; }
 
+  // Karteninfos der zuletzt erkannten Karte (Detailseite, alle Verfahren)
+  struct Info { String name, wert; };
+  std::vector<Info> infos;
+
+  // NFC-B / NFC-F / NFC-V. Bewusst eigene Variablen: uid/typ/sak/karteDa oben
+  // gehoeren allein NFC-A (Dump, Klonen, NDEF, Card Check, Emulation).
+  bool andereDa = false;
+  String andereNr, andereTyp;                // PUPI / IDm / UID
+
   // Emulation (NTAG/Ultralight nachstellen)
   bool emuAktiv = false;
   String emuMeldung;
@@ -56,7 +68,8 @@ public:
     meldung = "";
     karteDa = false;
     uid = typ = "";
-    if (bereit) return;
+    infos.clear(); andereDa = false;
+    if (bereit) return;                       // Verfahren stellt takt() selbst ein
     if (!busExtern) { meldung = T("Interner Fehler: kein Bus", "Internal error: no bus"); return; }
 
     // Cap mit Strom versorgen, fremde CS-Leitungen hoch parken. Die NFC-CS (G6)
@@ -80,7 +93,9 @@ public:
 
   void beenden() {
     if (emuAktiv) emuStop();
-    if (bereit) nfc_a.deactivate();
+    if (bereit && verfahren == m5::nfc::NFC::A) nfc_a.deactivate();
+    if (bereit) aufVerfahren(m5::nfc::NFC::A);   // nach B/F/V zurueck auf NFC-A
+    andereDa = false;
     karteDa = false;
     ccStart = false; ccLoeschen();
   }
@@ -93,6 +108,7 @@ public:
   // -> neue Nummer, wie beim alten Treiber.
   bool takt() {
     if (!bereit || emuAktiv) return false;
+    if (!aufVerfahren(m5::nfc::NFC::A)) return false;
     Units.update();
 
     bool wechsel = false;
@@ -115,7 +131,7 @@ public:
 
     // 2) Keine bekannte Karte (mehr): neue Karte suchen.
     if (!aktiv && nfc_a.detect(p)) {
-      nfc_a.identify(p);
+      const bool erkannt = nfc_a.identify(p);
       uid        = hexBytes(p.uid, p.size);
       sak        = p.sak;
       atqa       = p.atqa;
@@ -124,6 +140,7 @@ public:
       letzteUidN = p.size;
       memcpy(letzteUid, p.uid, p.size <= 10 ? p.size : 10);
       cachedPicc = p;
+      infosA(p, erkannt);              // Anzeige-Infos, aendert p nicht
       karteDa    = true;
       aktiv      = true;
       wechsel    = true;
@@ -148,6 +165,37 @@ public:
       nfc_a.deactivate();
     }
     return wechsel;
+  }
+
+  // ---- NFC-B / NFC-F / NFC-V: nur erkennen und Infos lesen ----
+  // Rueckgabe true: Anzeige neu zeichnen.
+  bool taktAndere(m5::nfc::NFC v) {
+    if (!bereit || emuAktiv) return false;
+    if (verfahren != v) {
+      if (!aufVerfahren(v)) {
+        const bool neu = !meldung.length();
+        meldung = T("Umschalten fehlgeschlagen", "Mode switch failed");
+        return neu;
+      }
+      meldung = "";
+      return true;
+    }
+    Units.update();
+    if (andereDa) {                    // liegt die Karte noch da?
+      if (millis() - andereWann < 500) return false;
+      const int da = andereNochDa();   // 1 gleiche, 0 keine Antwort, -1 andere Karte
+      andereWann = millis();
+      if (da == 1) { andereFehl = 0; return false; }
+      if (da == 0 && ++andereFehl < 3) return false;   // kurze Aussetzer verzeihen
+      andereDa = false;
+      infos.clear();
+      feldNeu(v);                      // Karten aus HALT/QUIET zuruecksetzen
+      return true;
+    }
+    const bool gefunden = v == m5::nfc::NFC::B ? sucheB() : v == m5::nfc::NFC::F ? sucheF() : sucheV();
+    if (!gefunden) return false;
+    andereDa = true; andereFehl = 0; andereWann = millis(); meldung = "";
+    return true;
   }
 
   // ---- Emulation: zuletzt gelesenen NTAG/Ultralight nachstellen ----
@@ -422,6 +470,9 @@ private:
   m5::unit::CapCC1101NFC   unit;              // = CapST25R3916, CS automatisch G6
   m5::nfc::NFCLayerA       nfc_a{unit};
   m5::nfc::EmulationLayerA emu_a{unit};
+  m5::nfc::NFCLayerB       nfc_b{unit};
+  m5::nfc::NFCLayerF       nfc_f{unit};
+  m5::nfc::NFCLayerV       nfc_v{unit};
   m5::nfc::a::PICC         picc{};
   m5::nfc::a::PICC         cachedPicc{};    // zuletzt erkannte Karte (zum Wieder-Selektieren)
   uint32_t letzteSicht = 0;
@@ -430,6 +481,285 @@ private:
   m5::nfc::a::Type letzteType{m5::nfc::a::Type::Unknown};
   uint8_t letzteUid[10] = {0};
   uint8_t letzteUidN = 0;
+
+  // ===== Verfahren umschalten (A/B/F/V) =====
+  m5::nfc::NFC verfahren = m5::nfc::NFC::A;   // starten() beginnt mit NFC-A
+  uint32_t umschaltFehler = 0;                // millis() des letzten Fehlversuchs
+  uint32_t andereWann = 0;
+  uint8_t  andereFehl = 0;
+  uint8_t  andereId[8] = {0};                 // PUPI (4) / IDm (8) / UID (8)
+
+  // Immer ueber unit.begin(): das setzt den Chip per "Set Default" komplett
+  // zurueck. configureNFCMode() allein reicht nicht - NFC-B/V verstellen Sender,
+  // Regler, Timer und Interrupt-Masken, die NFC-A nicht zuruecksetzt.
+  bool feldNeu(m5::nfc::NFC v) {
+    auto cfg = unit.config();
+    cfg.emulation = false;
+    cfg.mode = v;
+    unit.config(cfg);
+    if (!unit.begin()) {
+      verfahren = m5::nfc::NFC::None;
+      umschaltFehler = millis() | 1;
+      return false;
+    }
+    umschaltFehler = 0;
+    verfahren = v;
+    if (v == m5::nfc::NFC::F) delay(20);      // FeliCa braucht 20 ms Feld bis zur ersten Antwort
+    return true;
+  }
+  bool aufVerfahren(m5::nfc::NFC v) {
+    if (verfahren == v) return true;
+    if (umschaltFehler && millis() - umschaltFehler < 1000) return false;   // nicht dauernd blockieren
+    karteDa = false; andereDa = false; andereFehl = 0;
+    ccStart = false; ccLoeschen();
+    infos.clear();
+    return feldNeu(v);
+  }
+
+  // ===== Karteninfos =====
+  void info(const char *name, const String &wert) { infos.push_back({ String(name), wert }); }
+  static String hex2(uint8_t b) { char t[4]; snprintf(t, sizeof t, "%02X", b); return t; }
+
+  // Herstellercode nach ISO/IEC 7816-6
+  static String hersteller(uint8_t c) {
+    switch (c) {
+      case 0x02: return "STMicroelectronics";
+      case 0x04: return "NXP";
+      case 0x05: return "Infineon";
+      case 0x07: return "Texas Instruments";
+      case 0x08: return "Fujitsu";
+      case 0x0E: return "Samsung";
+      case 0x16: return "EM Microelectronic";
+      case 0x1A: return "Sony";
+      case 0x1D: return "Fudan";
+      case 0x2B: return "Maxim";
+      case 0x2E: return "Broadcom";
+      default:   return "Code " + hex2(c);
+    }
+  }
+  // Einsatzbereich (AFI), wie ihn die Karte selbst angibt
+  static String bereich(uint8_t afi) {
+    const char *n = "";
+    if (afi == 0) n = T("keine Angabe", "not specified");
+    else switch (afi >> 4) {
+      case 0x1: n = T("Verkehr", "transport");          break;
+      case 0x2: n = T("Bezahlen", "payment");           break;
+      case 0x3: n = T("Ausweis", "identification");     break;
+      case 0x4: n = T("Telefon", "telecom");            break;
+      case 0x5: n = T("Medizin", "medical");            break;
+      case 0x6: n = "Multimedia";                       break;
+      case 0x7: n = T("Spiele", "gaming");              break;
+      case 0x8: n = T("Datenspeicher", "data storage"); break;
+      default:  break;
+    }
+    return hex2(afi) + (*n ? String(" (") + n + ")" : String(""));
+  }
+  // Hoechste Geschwindigkeit; Bits 0-2 = 212/424/847 (bei ATS-TA und ATQB gleich)
+  static String tempo(uint8_t bits) {
+    return String(bits & 4 ? "847" : bits & 2 ? "424" : bits & 1 ? "212" : "106") + " kbit/s";
+  }
+
+  // DESFire/Plus mit einer Groesse, die die Bibliothek nicht kennt (16K/32K):
+  // sie meldet nur "ISO14443-4". GetVersion selbst lesen und genau auswerten.
+  String versionLesen(m5::nfc::a::PICC p) {
+    String erg;
+    if (nfc_a.reactivate(p)) {
+      if (auto *iso = nfc_a.isoDEP()) {
+        const uint8_t cmd[5] = { 0x90, 0x60, 0x00, 0x00, 0x00 };
+        uint8_t rx[32]; uint16_t n = sizeof rx;
+        if (iso->transceiveAPDU(rx, n, cmd, sizeof cmd) && n >= 9 && rx[n - 2] == 0x91 && rx[0] == 0x04) {
+          const uint8_t art = rx[1] & 0x0F, gen = rx[3] & 0x0F, gr = rx[5];
+          if (art == 0x01 || art == 0x02) {
+            erg = art == 0x01 ? "MIFARE DESFire" : "MIFARE Plus";
+            if (gen >= 1 && gen <= 3) erg += " EV" + String(gen);
+            if (!(gr & 1) && gr >= 0x14 && gr <= 0x24) erg += " " + String(1 << ((gr >> 1) - 10)) + "K";
+          }
+        }
+      }
+    }
+    nfc_a.deactivate();
+    return erg;
+  }
+
+  void infosA(const m5::nfc::a::PICC &p, bool erkannt) {
+    using namespace m5::nfc::a;
+    infos.clear();
+    const char *wie;
+    if (!erkannt) wie = T("nur laut SAK, vorläufig", "by SAK only, tentative");
+    else if (p.type == Type::Unknown) { wie = T("nicht möglich", "not possible"); typ = T("Unbekannt (NFC-A)", "Unknown (NFC-A)"); }
+    else if (p.type == Type::ISO_14443_4) {
+      // sub_type gesetzt = Karte hat auf GetVersion geantwortet, Groesse unbekannt
+      const String v = p.sub_type ? versionLesen(p) : String("");
+      if (v.length()) { typ = v; wie = "GetVersion"; }
+      else { typ += T(" (Typ offen)", " (type open)"); wie = T("nur Protokoll erkannt", "protocol only"); }
+    }
+    else if (p.type == Type::MIFARE_Ultralight) wie = T("laut SAK, Bauart unbestätigt", "by SAK, model unconfirmed");
+    else if (p.type == Type::MIFARE_UltralightC) wie = T("3DES-Antwort der Karte", "card's 3DES response");
+    else if (is_mifare_classic(p.type)) wie = p.ats.TL ? T("laut SAK", "by SAK") : T("laut SAK, ohne ATS", "by SAK, no ATS");
+    else if (is_mifare_plus(p.type) && p.sub_type_plus == SubTypePlus::None && p.type != Type::MIFARE_Plus_SE) wie = T("laut SAK", "by SAK");
+    else if (is_ntag2(p.type) || is_mifare_ultralight(p.type)) wie = "GetVersion";
+    else wie = T("Antwort der Karte", "card's response");
+
+    // Plus EV1/EV2 (GetVersion) oder nur per SAK: die Bibliothek misst die Stufe nicht und
+    // schreibt trotzdem "SL0" dazu. Ungemessenes nicht anzeigen.
+    const bool stufeOffen = p.isMifarePlus() && p.security_level == 0 &&
+                            (p.sub_type_plus == SubTypePlus::EV1 || p.sub_type_plus == SubTypePlus::EV2 ||
+                             (p.sub_type_plus == SubTypePlus::None && p.type != Type::MIFARE_Plus_SE));
+    if (stufeOffen && typ.endsWith(" SL0")) typ.remove(typ.length() - 4);
+
+    String kurz = typ;
+    kurz.replace(" Classic compatible", "");   // steht unten bei der Sicherheitsstufe
+    info(T("Typ", "Type"), kurz);
+    info(T("Erkannt durch", "Identified by"), wie);
+    info(T("Verfahren", "Technology"), (p.sak & 0x20) ? "NFC-A, ISO 14443-4" : "NFC-A, ISO 14443-3");
+    info(T("Nummer (UID)", "Number (UID)"), uid);
+    // Nur 7/10-Byte-UIDs tragen den Herstellercode; 4-Byte-Nummern nicht.
+    if (p.size >= 7) info(T("Chip-Hersteller", "Chip maker"), hersteller(p.uid[0]));
+    if (p.isMifarePlus())
+      info(T("Sicherheitsstufe", "Security level"), stufeOffen ? String(T("nicht bestimmt", "not determined")) : "SL" + String(p.security_level));
+    // Groesse nur, wenn der Typ bestaetigt ist
+    if (erkannt && p.type != Type::MIFARE_Ultralight && p.totalSize() > 0) {
+      info(T("Speicher gesamt", "Total memory"), String(p.totalSize()) + " Byte");
+      if (p.userAreaSize() > 0) info(T("Davon nutzbar", "Usable"), String(p.userAreaSize()) + " Byte");
+    }
+    switch (p.nfcForumTagType()) {
+      case m5::nfc::NFCForumTag::Type2: info("NFC Forum", T("Typ 2", "Type 2")); break;
+      case m5::nfc::NFCForumTag::Type4: info("NFC Forum", T("Typ 4", "Type 4")); break;
+      default: break;
+    }
+    char t[32];
+    snprintf(t, sizeof t, "%04X / %02X", p.atqa, p.sak);
+    info("ATQA / SAK", t);
+    if (p.isISO14443_4() && p.ats.TL) {
+      info(T("Max. Paketgröße", "Max. frame size"), String(m5::nfc::isodep::fsci_to_fsc(p.ats.fsci())) + " Byte");
+      if (p.ats.validTA()) {
+        info(T("Tempo Karte zu Leser", "Speed card to reader"), tempo((p.ats.TA >> 4) & 7));
+        info(T("Tempo Leser zu Karte", "Speed reader to card"), tempo(p.ats.TA & 7));
+      }
+    }
+  }
+
+  bool sucheB() {
+    m5::nfc::b::PICC p{};
+    if (!nfc_b.detect(p)) return false;
+    memcpy(andereId, p.pupi, 4);
+    andereNr = hexBytes(p.pupi, 4);
+    // NFC-B nennt keinen Kartentyp - nur, ob ISO 14443-4 gesprochen wird.
+    andereTyp = p.isISO14443_4() ? T("ISO14443-4B (Typ offen)", "ISO14443-4B (type open)")
+                                 : T("NFC-B (Typ offen)", "NFC-B (type open)");
+    infos.clear();
+    info(T("Typ", "Type"), andereTyp);
+    info(T("Verfahren", "Technology"), p.isISO14443_4() ? "NFC-B, ISO 14443-4" : "NFC-B, ISO 14443-3");
+    info(T("Nummer (PUPI)", "Number (PUPI)"), andereNr);
+    if (((p.protocol[2] >> 2) & 3) == 1) {     // Anwendungsdaten nach Norm kodiert
+      info(T("Einsatzbereich (AFI)", "Application family (AFI)"), bereich(p.application[0]));
+      info(T("Anwendungen", "Applications"), String(p.application[3] & 0x0F));
+    } else {
+      info(T("Anwendungsdaten (Hersteller)", "Application data (vendor)"), hexBytes(p.application, 4));
+    }
+    info(T("Protokolldaten", "Protocol info"), hexBytes(p.protocol, 3));
+    if (p.maximumFrameLengthBits() <= 8) info(T("Max. Paketgröße", "Max. frame size"), String(p.maximumFrameLength()) + " Byte");
+    if (p.fwi() < 15) info(T("Max. Antwortzeit", "Max. response time"), String(0.302f * (1 << p.fwi()), 1) + " ms");
+    info(T("Tempo Karte zu Leser", "Speed card to reader"), tempo((p.communicationSpeed() >> 4) & 7));
+    info(T("Tempo Leser zu Karte", "Speed reader to card"), tempo(p.communicationSpeed() & 7));
+    info("CID / NAD", String(p.supportsCID() ? T("ja", "yes") : T("nein", "no")) + " / " + (p.supportsNAD() ? T("ja", "yes") : T("nein", "no")));
+    return true;
+  }
+
+  bool sucheF() {
+    using namespace m5::nfc::f;
+    PICC p{};
+    if (!nfc_f.detect(p)) return false;
+    memcpy(andereId, p.idm, 8);
+    andereNr  = hexBytes(p.idm, 8);
+    andereTyp = p.typeAsString().c_str();
+    infos.clear();
+    info(T("Typ", "Type"), andereTyp);
+    info(T("Verfahren", "Technology"), "NFC-F, FeliCa");
+    info(T("Nummer (IDm)", "Number (IDm)"), andereNr);
+    info(T("Parameter (PMm)", "Parameters (PMm)"), hexBytes(p.pmm, 8));
+    if (p.type == Type::FeliCaStandard && nfc_f.activate(p)) {
+      std::vector<uint16_t> codes(255);        // so gross verlangt es die Bibliothek
+      uint8_t n = 0;
+      if (nfc_f.requestSystemCode(codes.data(), n) && n) {
+        String l; char t[8];
+        for (int i = 0; i < n && i < 4; i++) { snprintf(t, sizeof t, "%04X", codes[i]); if (i) l += ' '; l += t; }
+        if (n > 4) l += " +" + String(n - 4);
+        info(T("Systemcodes", "System codes"), l);
+      }
+      nfc_f.deactivate();
+    }
+    String m;
+    auto dazu = [&](Format f, const char *n) { if (p.checkFormat(f)) { if (m.length()) m += ", "; m += n; } };
+    dazu(format_ndef, "NDEF"); dazu(format_shared, T("geteilt", "shared"));
+    dazu(format_secure, "SecureID"); dazu(format_nfcip1, "DEP");
+    if (m.length()) info(T("Bereiche", "Areas"), m);
+    if (p.userAreaSize() > 0) info(T("Speicher nutzbar", "Usable memory"), String(p.userAreaSize()) + " Byte");
+    return true;
+  }
+
+  bool sucheV() {
+    using namespace m5::nfc::v;
+    PICC p{};
+    if (!nfc_v.detect(p)) return false;
+    memcpy(andereId, p.uid, 8);
+    andereNr  = hexBytes(p.uid, 8);
+    andereTyp = p.typeAsString().c_str();
+    andereTyp.replace("(Unclassified)", T(" (Typ offen)", " (type open)"));
+    if (p.type == Type::Unknown || p.type == Type::Unclassified) andereTyp = T("ISO15693 (Typ offen)", "ISO15693 (type open)");
+
+    // Die Bibliothek fuellt fehlende Angaben mit 0 oder Schaetzwerten. Darum die
+    // Systeminfo selbst lesen: die Flags sagen, was die Karte wirklich meldet.
+    uint8_t cmd[10] = { (uint8_t)(address_flag | data_rate_flag), (uint8_t)Command::GetSystemInformation };
+    for (int i = 0; i < 8; i++) cmd[2 + i] = p.uid[7 - i];
+    uint8_t rx[16], flags = 0; uint16_t n = 0;
+    for (int v = 0; v < 2; v++) {
+      n = sizeof rx;
+      if (unit.nfcvTransceive(rx, n, cmd, sizeof cmd, TIMEOUT_GET_SYSTEM_INFORMATION, nfc_v.modulationMode()) && n >= 10 && rx[0] == 0) { flags = rx[1]; break; }
+      n = 0;
+    }
+    uint8_t w[5] = {0};                        // DSFID, AFI, Bloecke-1, Groesse-1, IC
+    int i = 10;
+    auto hole = [&](uint8_t bit, int ziel, int anz) {
+      if (!(flags & bit)) return;
+      if (i + anz > n) { flags &= ~bit; return; }
+      for (int k = 0; k < anz; k++) w[ziel + k] = rx[i++];
+    };
+    hole(0x01, 0, 1); hole(0x02, 1, 1); hole(0x04, 2, 2); hole(0x08, 4, 1);
+
+    const String nix = T("nicht gemeldet", "not reported");
+    infos.clear();
+    info(T("Typ", "Type"), andereTyp);
+    info(T("Verfahren", "Technology"), "NFC-V, ISO 15693");
+    info(T("Nummer (UID)", "Number (UID)"), andereNr);
+    info(T("Chip-Hersteller", "Chip maker"), hersteller(p.uid[1]));
+    info(T("Einsatzbereich (AFI)", "Application family (AFI)"), flags & 0x02 ? bereich(w[1]) : nix);
+    info(T("Datenformat (DSFID)", "Data format (DSFID)"), flags & 0x01 ? hex2(w[0]) : nix);
+    if (flags & 0x04) {
+      const int bl = w[2] + 1, gr = (w[3] & 0x1F) + 1;
+      info(T("Speicher", "Memory"), String(bl * gr) + " Byte (" + bl + " x " + gr + ")");
+    } else info(T("Speicher (unbestätigt)", "Memory (unconfirmed)"), String((uint32_t)p.blocks * p.block_size) + " Byte");
+    info(T("Chip-Version (IC Ref)", "Chip version (IC ref)"), flags & 0x08 ? hex2(w[4]) : nix);
+    return true;
+  }
+
+  int andereNochDa() {
+    if (verfahren == m5::nfc::NFC::B) {
+      uint8_t atqb[m5::nfc::b::ATQB_LENGTH] = {0}; uint16_t n = sizeof atqb;
+      if (!nfc_b.wakeup(atqb, n)) return 0;
+      nfc_b.hlt(atqb);
+      return memcmp(atqb, andereId, 4) ? -1 : 1;
+    }
+    if (verfahren == m5::nfc::NFC::F) {
+      m5::nfc::f::PICC p{};
+      if (!nfc_f.polling(p, m5::nfc::f::system_code_wildcard, m5::nfc::f::RequestCode::None, m5::nfc::f::TimeSlot::Slot1)) return 0;
+      return memcmp(p.idm, andereId, 8) ? -1 : 1;
+    }
+    // NFC-V: erkannte Karten schweigen (Stay Quiet) bis das Feld kurz weg war.
+    m5::nfc::v::PICC p{};
+    if (!feldNeu(m5::nfc::NFC::V) || !nfc_v.detect(p)) return 0;
+    return memcmp(p.uid, andereId, 8) ? -1 : 1;
+  }
 
   // Unit zurueck in den Leser-Modus (auch nach Fehlstart).
   void emuStopIntern() {
