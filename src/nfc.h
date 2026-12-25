@@ -32,6 +32,10 @@ public:
   int dumpSeiten = 0;                        // >0 Seiten, -1 kein Type-2, -2 Lesefehler
   static const int MAX_SEITEN = 231;         // NTAG216
   uint8_t dumpRoh[MAX_SEITEN * 4];
+  // Dump stammt aus einer Datei: UID + Typ fuer die Emulation kommen dann NUR aus ihm.
+  bool dumpDatei = false;
+  String dumpFehler;                         // leer = emulierbar, sonst der Grund
+  String dumpUid, dumpTyp;                   // nur gesetzt, wenn emulierbar
 
   // Klonen (Schreiben des Dumps auf einen leeren NTAG)
   bool klonStart = false, klonFertig = false;
@@ -41,6 +45,21 @@ public:
   bool schreibStart = false, schreibFertig = false;
   String schreibInhalt;                      // was geschrieben werden soll (von SD)
   int schreibErg = 0;                        // 1 ok, -1 kein NTAG, -2 kein NDEF, -3 Schreibfehler
+
+  // Auslesen/Klonen/Beschreiben gelten nur fuer die Karte, die beim Tastendruck
+  // erkannt war, und nur fuer den naechsten takt(). start = dumpStart/klonStart/schreibStart.
+  void auftrag(bool &start) {
+    auftraegeLoeschen();
+    if (!karteDa || !letzteUidN) return;
+    memcpy(auftragUid, letzteUid, sizeof auftragUid);
+    auftragUidN = letzteUidN;
+    start = true;
+  }
+  void auftraegeLoeschen() {
+    if (dumpStart || klonStart || schreibStart) meldung = "";   // "Schreibe ..." stimmt nicht mehr
+    dumpStart = klonStart = schreibStart = false;
+    auftragUidN = 0;
+  }
 
   // Card Check (eigene Bankkarte pruefen). Bewusst NUR: Kartennetz, Name der
   // Anwendung, die LETZTEN 4 Ziffern und das Ablaufdatum. Die volle Nummer wird
@@ -62,9 +81,11 @@ public:
   // Emulation (NTAG/Ultralight nachstellen)
   bool emuAktiv = false;
   String emuMeldung;
+  String emuUid, emuTyp;                     // was gerade emuliert wird
   uint8_t emuMem[1024] = {0};                // deckt NTAG216 (924B) und kleiner ab
 
   void starten() {
+    auftraegeLoeschen();
     meldung = "";
     karteDa = false;
     uid = typ = "";
@@ -92,6 +113,7 @@ public:
   }
 
   void beenden() {
+    auftraegeLoeschen();
     if (emuAktiv) emuStop();
     if (bereit && verfahren == m5::nfc::NFC::A) nfc_a.deactivate();
     if (bereit) aufVerfahren(m5::nfc::NFC::A);   // nach B/F/V zurueck auf NFC-A
@@ -108,7 +130,11 @@ public:
   // -> neue Nummer, wie beim alten Treiber.
   bool takt() {
     if (!bereit || emuAktiv) return false;
-    if (!aufVerfahren(m5::nfc::NFC::A)) return false;
+    if (verfahren != m5::nfc::NFC::A) {
+      if (!aufVerfahren(m5::nfc::NFC::A)) return umschaltMeldung();
+      meldung = "";
+      return true;
+    }
     Units.update();
 
     bool wechsel = false;
@@ -120,6 +146,15 @@ public:
     if (karteDa) {
       uint16_t a = 0;
       if (nfc_a.wakeup(a) && nfc_a.select(cachedPicc)) {
+        // select() nimmt JEDE Karte, die antwortet. Ist es eine andere als angezeigt,
+        // Feld neu starten: dann wird sie als neue Karte erkannt. (Zufalls-UIDs
+        // duerfen wechseln, solche Karten sind weder beschreibbar noch emulierbar.)
+        const bool zufall = cachedPicc.size == 4 && cachedPicc.uid[0] == 0x08 && letzteUidN == 4 && letzteUid[0] == 0x08;
+        if (!istLetzte(cachedPicc) && !zufall) {
+          zustandLoeschen();
+          feldNeu(m5::nfc::NFC::A);
+          return true;
+        }
         p = cachedPicc;
         aktiv = true;
         selektiert = true;
@@ -149,10 +184,18 @@ public:
     // Gar keine Karte mehr im Feld -> Card-Check-Anzeige sofort loeschen.
     if (!aktiv && (ccFertig || ccStart)) { ccStart = false; ccLoeschen(); wechsel = true; }
 
+    // Auftrag nur, wenn dieselbe Karte ohne Unterbrechung noch da ist - sonst verwerfen,
+    // damit er nie auf eine spaeter aufgelegte Karte wirkt.
+    if ((dumpStart || klonStart || schreibStart) && !(selektiert && auftragPasst(p))) {
+      auftraegeLoeschen();
+      meldung = T("Abgebrochen: Karte war weg", "Cancelled: card was removed");
+      wechsel = true;
+    }
+
     // 3) Karte ist aktiviert: optional auslesen/klonen, dann HALT fuer naechste Runde.
     if (aktiv) {
       letzteSicht = millis();
-      if (dumpStart) { dumpSeiten = dumpT2T(p); dumpStart = false; dumpFertig = true; wechsel = true; }
+      if (dumpStart) { dumpSeiten = dumpT2T(p); dumpDatei = false; dumpStart = false; dumpFertig = true; wechsel = true; }
       if (klonStart) { klonSeiten = klonT2T(p); klonStart = false; klonFertig = true; meldung = ""; wechsel = true; }
       if (ccStart) {
         // detect() hat die Karte schon angehalten (HALT) -> fuer die APDUs neu wecken.
@@ -172,11 +215,7 @@ public:
   bool taktAndere(m5::nfc::NFC v) {
     if (!bereit || emuAktiv) return false;
     if (verfahren != v) {
-      if (!aufVerfahren(v)) {
-        const bool neu = !meldung.length();
-        meldung = T("Umschalten fehlgeschlagen", "Mode switch failed");
-        return neu;
-      }
+      if (!aufVerfahren(v)) return umschaltMeldung();
       meldung = "";
       return true;
     }
@@ -185,6 +224,7 @@ public:
       if (millis() - andereWann < 500) return false;
       const int da = andereNochDa();   // 1 gleiche, 0 keine Antwort, -1 andere Karte
       andereWann = millis();
+      if (verfahren != v) { umschaltMeldung(); return true; }   // Neustart (NFC-V) misslungen, Karte ist geloescht
       if (da == 1) { andereFehl = 0; return false; }
       if (da == 0 && ++andereFehl < 3) return false;   // kurze Aussetzer verzeihen
       andereDa = false;
@@ -202,36 +242,61 @@ public:
   // Rueckgabe false + emuMeldung bei Fehler (z.B. MIFARE Classic).
   bool emuStart() {
     using namespace m5::nfc::a;
+    auftraegeLoeschen();
     emuMeldung = "";
+    uint8_t id[10] = {0};
+    uint8_t idN = 0;
+    Type t = Type::Unknown;
+    if (dumpDatei) {                          // geladener Dump: alles aus der Datei
+      if (dumpFehler.length()) { emuMeldung = dumpFehler; return false; }
+      memcpy(id, dumpRoh, 3); memcpy(id + 3, dumpRoh + 4, 4);
+      idN = 7;
+      t = dateiType;
+    } else {                                  // zuletzt gelesene Karte
     if (letzteUidN == 0) { emuMeldung = T("Erst eine Karte lesen", "Read a card first"); return false; }
 
     // Typ bevorzugt aus identify(); sonst grob aus dem SAK ableiten.
-    Type t = letzteType;
+    t = letzteType;
     if (t == Type::Unknown) t = sak_to_type(sak);
     if (!(is_ntag2(t) || t == Type::MIFARE_Ultralight)) {
-      emuMeldung = T("Nur NTAG/Ultralight (kein Classic)", "Only NTAG/Ultralight (no Classic)");
+      emuMeldung = T("Nur NTAG/Ultralight", "Only NTAG/Ultralight");
       return false;
     }
 
+    // UID und Speicherinhalt muessen von derselben Karte stammen.
+    if (dumpSeiten <= 0) { emuMeldung = T("Erst mit D auslesen", "Dump with D first"); return false; }
+    if (!dumpPasst())    { emuMeldung = T("Dump gehört zu anderer Karte", "Dump is from another card"); return false; }
+    memcpy(id, letzteUid, sizeof letzteUid);
+    idN = letzteUidN;
+    }
+
+    // Ab hier kein Leser-Modus mehr: erst ein gelungener Neustart macht ihn wieder gueltig.
+    verfahren = m5::nfc::NFC::None;
     auto cfg = unit.config();
     cfg.emulation = true;
     cfg.mode = m5::nfc::NFC::A;
     unit.config(cfg);
-    if (!unit.begin()) { emuMeldung = T("Emulation-Start fehlgeschlagen", "Emulation start failed"); return false; }
+    if (!unit.begin()) {
+      emuMeldung = T("Emulation-Start fehlgeschlagen", "Emulation start failed");
+      emuStopIntern();
+      return false;
+    }
 
-    if (!picc.emulate(t, letzteUid, letzteUidN)) {
+    if (!picc.emulate(t, id, idN)) {
       emuMeldung = T("Typ/UID nicht emulierbar", "Type/UID not emulatable");
       emuStopIntern();
       return false;
     }
     // Speicherinhalt: falls vorher ausgelesen (Taste D), den Dump nachbilden.
     memset(emuMem, 0, sizeof(emuMem));
-    if (dumpSeiten > 0) memcpy(emuMem, dumpRoh, min((int)sizeof(emuMem), dumpSeiten * 4));
+    memcpy(emuMem, dumpRoh, min((int)sizeof(emuMem), dumpSeiten * 4));
     if (!emu_a.begin(picc, emuMem, sizeof(emuMem))) {
       emuMeldung = T("Emulation begin fehlgeschlagen", "Emulation begin failed");
       emuStopIntern();
       return false;
     }
+    emuUid = hexBytes(id, idN);
+    emuTyp = picc.typeAsString().c_str();
     emuAktiv = true;
     return true;
   }
@@ -253,28 +318,42 @@ public:
   }
 
   // Laedt einen gespeicherten Dump (/nfc/dump_*.txt) in den Speicher, damit er
-  // mit Taste K auf einen leeren NTAG geschrieben werden kann - wie ein frisches
-  // Auslesen, nur aus der Datei. Erwartet Zeilen "Snnn XX XX XX XX".
+  // mit Taste K auf einen leeren NTAG geschrieben oder mit E emuliert werden kann.
+  // Erwartet Zeilen "Snnn XX XX XX XX". Ob er emulierbar ist, sagt dumpFehler.
   // Rueckgabe: Anzahl Seiten (>4 brauchbar), -2 wenn nichts Lesbares drin.
   int dateiLaden(const String &text) {
+    auftraegeLoeschen();
+    memset(dumpRoh, 0, sizeof dumpRoh);       // keine Reste eines frueheren Dumps
+    bool gesehen[MAX_SEITEN] = {false};
+    bool kaputt = false;
+    int anzahl = 0, kopfSeiten = 0;
+    String kopfUid, kopfTyp;
     int maxSeite = -1;
     int pos = 0; const int len = text.length();
     while (pos < len) {
       int nl = text.indexOf('\n', pos);
       if (nl < 0) nl = len;
       String z = text.substring(pos, nl); pos = nl + 1;
+      z.trim();
+      if (z.startsWith("UID:"))    { kopfUid = z.substring(4); kopfUid.trim(); continue; }
+      if (z.startsWith("Typ:"))    { kopfTyp = z.substring(4); kopfTyp.trim(); continue; }
+      if (z.startsWith("Seiten:")) { kopfSeiten = z.substring(7).toInt(); continue; }
       int s; unsigned v0, v1, v2, v3;
       if (sscanf(z.c_str(), " S%d %x %x %x %x", &s, &v0, &v1, &v2, &v3) == 5
           && s >= 0 && s < MAX_SEITEN) {
         dumpRoh[s * 4 + 0] = (uint8_t)v0; dumpRoh[s * 4 + 1] = (uint8_t)v1;
         dumpRoh[s * 4 + 2] = (uint8_t)v2; dumpRoh[s * 4 + 3] = (uint8_t)v3;
         if (s > maxSeite) maxSeite = s;
-      }
+        if (gesehen[s] || z.length() != 16 || v0 > 255 || v1 > 255 || v2 > 255 || v3 > 255) kaputt = true;
+        gesehen[s] = true; anzahl++;
+      } else if (z.length()) kaputt = true;
     }
     dumpSeiten  = (maxSeite >= 0) ? maxSeite + 1 : -2;
     dumpText    = "";
     dumpFertig  = false;
     klonFertig  = false;
+    dumpDatei   = dumpSeiten > 0;
+    dumpFehler  = dateiPruefen(anzahl, kaputt, kopfUid, kopfTyp, kopfSeiten);
     return dumpSeiten;
   }
 
@@ -482,12 +561,84 @@ private:
   uint8_t letzteUid[10] = {0};
   uint8_t letzteUidN = 0;
 
+  m5::nfc::a::Type dateiType{m5::nfc::a::Type::Unknown};   // Typ des geladenen Dumps
+
+  // Ist der geladene Dump ein vollstaendiger, in sich stimmiger NTAG213/215/216?
+  // Rueckgabe: leer = ja (dumpUid/dumpTyp/dateiType gesetzt), sonst der Grund.
+  String dateiPruefen(int anzahl, bool kaputt, const String &kopfUid, const String &kopfTyp, int kopfSeiten) {
+    const String defekt = T("Dump beschädigt", "Dump damaged");
+    const String fehlt  = T("Dump unvollständig", "Dump incomplete");
+    const String wider  = T("Dump widersprüchlich", "Dump inconsistent");
+    dumpUid = dumpTyp = "";
+    dateiType = m5::nfc::a::Type::Unknown;
+    if (dumpSeiten <= 0 || kaputt) return defekt;
+    if (anzahl != dumpSeiten || dumpSeiten < 4 || kopfSeiten > dumpSeiten) return fehlt;   // Luecken / abgeschnitten
+
+    // Seite 3 (Capability Container): E1, Version, Groesse. Daraus Typ und Seitenzahl.
+    int soll = 0;
+    m5::nfc::a::Type t = m5::nfc::a::Type::Unknown;
+    String name;
+    if (dumpRoh[12] == 0xE1) {
+      if (dumpRoh[14] == 0x12) { soll = 45;  t = m5::nfc::a::Type::NTAG_213; name = "NTAG 213"; }
+      if (dumpRoh[14] == 0x3E) { soll = 135; t = m5::nfc::a::Type::NTAG_215; name = "NTAG 215"; }
+      if (dumpRoh[14] == 0x6D) { soll = 231; t = m5::nfc::a::Type::NTAG_216; name = "NTAG 216"; }
+    }
+    if (!soll) return T("Kein NTAG213/215/216", "Not NTAG213/215/216");
+    if (dumpSeiten < soll) return fehlt;
+    if (dumpSeiten > soll || (kopfSeiten && kopfSeiten != dumpSeiten)) return wider;
+
+    // UID mit beiden Pruefbytes (Seite 0-2); 0x88 ist als erstes Byte nicht erlaubt.
+    uint8_t id[7] = {0};
+    memcpy(id, dumpRoh, 3); memcpy(id + 3, dumpRoh + 4, 4);
+    if (id[0] == 0x88 || dumpRoh[3] != (0x88 ^ id[0] ^ id[1] ^ id[2]) || dumpRoh[8] != (id[3] ^ id[4] ^ id[5] ^ id[6])) return defekt;
+
+    // Dateikopf (falls vorhanden) muss dasselbe sagen wie der Inhalt.
+    const String nr = hexBytes(id, 7);
+    if (kopfUid.length() && !kopfUid.equalsIgnoreCase(nr)) return wider;
+    if (kopfTyp.startsWith("NTAG") && !kopfTyp.startsWith(name)) return wider;
+    dumpUid = nr; dumpTyp = name; dateiType = t;
+    return "";
+  }
+
+  // Karte, fuer die der offene Auftrag (Auslesen/Klonen/Beschreiben) gilt
+  uint8_t auftragUid[10] = {0};
+  uint8_t auftragUidN = 0;
+
+  bool istLetzte(const m5::nfc::a::PICC &p) const {
+    return letzteUidN && p.size == letzteUidN && !memcmp(p.uid, letzteUid, letzteUidN);
+  }
+  bool auftragPasst(const m5::nfc::a::PICC &p) const {
+    return auftragUidN && p.size == auftragUidN && !memcmp(p.uid, auftragUid, auftragUidN);
+  }
+  // Jeder NTAG/Ultralight-Dump enthaelt die UID der Karte selbst: Seite 0 = UID0-2 +
+  // Pruefbyte, Seite 1 = UID3-6. Gilt damit auch fuer Dumps aus einer Datei.
+  bool dumpPasst() const {
+    return letzteUidN == 7 && dumpSeiten > 2 &&
+           !memcmp(dumpRoh, letzteUid, 3) && !memcmp(dumpRoh + 4, letzteUid + 3, 4) &&
+           dumpRoh[3] == (uint8_t)(0x88 ^ letzteUid[0] ^ letzteUid[1] ^ letzteUid[2]);
+  }
+
   // ===== Verfahren umschalten (A/B/F/V) =====
   m5::nfc::NFC verfahren = m5::nfc::NFC::A;   // starten() beginnt mit NFC-A
   uint32_t umschaltFehler = 0;                // millis() des letzten Fehlversuchs
   uint32_t andereWann = 0;
   uint8_t  andereFehl = 0;
   uint8_t  andereId[8] = {0};                 // PUPI (4) / IDm (8) / UID (8)
+
+  // Alles vergessen, was zur bisherigen Karte gehoert (nicht: Dump und Emulationsdaten).
+  void zustandLoeschen() {
+    karteDa = false; andereDa = false; andereFehl = 0;
+    ccStart = false; ccLoeschen();
+    infos.clear();
+    auftraegeLoeschen();
+  }
+  // Rueckgabe true: Meldung ist neu, Anzeige zeichnen.
+  bool umschaltMeldung() {
+    const String m = T("Umschalten fehlgeschlagen", "Mode switch failed");
+    if (meldung == m) return false;
+    meldung = m;
+    return true;
+  }
 
   // Immer ueber unit.begin(): das setzt den Chip per "Set Default" komplett
   // zurueck. configureNFCMode() allein reicht nicht - NFC-B/V verstellen Sender,
@@ -500,6 +651,7 @@ private:
     if (!unit.begin()) {
       verfahren = m5::nfc::NFC::None;
       umschaltFehler = millis() | 1;
+      zustandLoeschen();                      // nichts Altes mehr anzeigen oder verwenden
       return false;
     }
     umschaltFehler = 0;
@@ -510,9 +662,7 @@ private:
   bool aufVerfahren(m5::nfc::NFC v) {
     if (verfahren == v) return true;
     if (umschaltFehler && millis() - umschaltFehler < 1000) return false;   // nicht dauernd blockieren
-    karteDa = false; andereDa = false; andereFehl = 0;
-    ccStart = false; ccLoeschen();
-    infos.clear();
+    zustandLoeschen();
     return feldNeu(v);
   }
 
@@ -762,13 +912,8 @@ private:
   }
 
   // Unit zurueck in den Leser-Modus (auch nach Fehlstart).
-  void emuStopIntern() {
-    auto cfg = unit.config();
-    cfg.emulation = false;
-    cfg.mode = m5::nfc::NFC::A;
-    unit.config(cfg);
-    unit.begin();
-  }
+  // Misslingt das, ist verfahren = None und takt() startet den Chip erneut.
+  void emuStopIntern() { feldNeu(m5::nfc::NFC::A); }
 
   int dumpT2T(m5::nfc::a::PICC &p) {
     dumpText = "";

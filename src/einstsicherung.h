@@ -14,11 +14,14 @@
 #include <SD.h>
 #include <nvs.h>
 #include <nvs_flash.h>
+#include <vector>
 
 namespace einstSicherung {
 
 static const char *DATEI  = "/cardputer/einstellungen.txt";
+static const char *DATEI_ALT = "/cardputer/einstellungen_alt.txt";   // weiter fortgeschrittener Stand
 static const char *NS     = "adv";
+static const size_t BLOB_MAX = 4000;   // LoRa-Kontaktlisten: 20 x 72 Byte
 static String letzterInhalt;          // zuletzt geschrieben -> nur bei Aenderung schreiben
 
 inline bool ausgeschlossen(const char *k) { return strcmp(k, "webpw") == 0; }
@@ -74,8 +77,8 @@ inline String inhalt() {
         break;
       }
       case NVS_TYPE_BLOB: {
-        size_t n = 0; ok = nvs_get_blob(h, info.key, nullptr, &n) == ESP_OK && n <= 512;
-        if (ok) { uint8_t buf[512]; nvs_get_blob(h, info.key, buf, &n); wert = hex(buf, n); }
+        size_t n = 0; ok = nvs_get_blob(h, info.key, nullptr, &n) == ESP_OK && n <= BLOB_MAX;
+        if (ok) { std::vector<uint8_t> buf(n + 1); nvs_get_blob(h, info.key, buf.data(), &n); wert = hex(buf.data(), n); }
         break;
       }
       default: ok = false;
@@ -87,12 +90,35 @@ inline String inhalt() {
   return out;
 }
 
+// Kruemels XP aus einem Sicherungstext (0 = nicht enthalten).
+inline uint32_t xpAus(const String &s) {
+  const int a = s.indexOf("\nb_xp;");
+  if (a < 0) return 0;
+  const int b = s.indexOf(';', a + 6);
+  return b < 0 ? 0 : (uint32_t)strtoul(s.c_str() + b + 1, nullptr, 10);
+}
+inline uint32_t xpInDatei(const char *pfad) {
+  if (!SD.exists(pfad)) return 0;
+  File f = SD.open(pfad, FILE_READ);
+  if (!f) return 0;
+  const String s = f.readString();
+  f.close();
+  return xpAus(s);
+}
+
 // Auf SD schreiben, falls Karte eingehaengt und sich etwas geaendert hat.
 inline bool sichern(bool sdDa) {
   if (!sdDa) return false;
   const String s = inhalt();
   if (s == letzterInhalt) return true;
   if (!SD.exists("/cardputer")) SD.mkdir("/cardputer");
+  // XP sinken nie. Hat die Karte mehr als das Geraet, wurde der Flash geloescht und
+  // ohne Karte neu gestartet: den alten Stand aufheben statt ueberschreiben.
+  const uint32_t xpKarte = xpInDatei(DATEI);
+  if (xpKarte > xpAus(s) && xpKarte >= xpInDatei(DATEI_ALT)) {
+    SD.remove(DATEI_ALT);
+    if (!SD.rename(DATEI, DATEI_ALT)) return false;
+  }
   File f = SD.open(DATEI, FILE_WRITE);
   if (!f) return false;
   const bool ok = f.print(s) == s.length();
@@ -142,8 +168,8 @@ inline int laden(bool sdDa) {
       case NVS_TYPE_I64: e = nvs_set_i64(h, k.c_str(), (int64_t)v);  break;
       case NVS_TYPE_STR: { char buf[513]; const size_t m = unhex(w, (uint8_t *)buf, 512); buf[m] = 0;
                            e = nvs_set_str(h, k.c_str(), buf); break; }
-      case NVS_TYPE_BLOB: { uint8_t buf[512]; const size_t m = unhex(w, buf, 512);
-                            e = nvs_set_blob(h, k.c_str(), buf, m); break; }
+      case NVS_TYPE_BLOB: { std::vector<uint8_t> buf(w.length() / 2 + 1); const size_t m = unhex(w, buf.data(), buf.size());
+                            e = nvs_set_blob(h, k.c_str(), buf.data(), m); break; }
     }
     if (e == ESP_OK) n++;
   }

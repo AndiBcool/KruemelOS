@@ -430,6 +430,7 @@ public:
     return true;
   }
 
+  void jetztSpeichern() { if (offen) speichern(); }   // nicht erst nach 10 s
   int level() const { return 1 + (int)sqrtf(xp / 20.0f); }
 
   // Fortschritt im aktuellen Level in Prozent (fuer die schmale EXP-Leiste).
@@ -652,6 +653,15 @@ public:
   bool        istWeg()     const { return weg; }
   bool        wegNachLinks() const { return weg && wegRichtung < 0; }   // -> Trophaeenraum
   const char *spruchText() const { return spruch; }
+  // fuer den Zweitbildschirm
+  uint32_t    spruchNummer() const { return spruch ? spruchAb : 0; }
+  int         sattWert()   const { return satt; }
+  int         launeWert()  const { return laune; }
+  bool        schlaeft()   const { return anim == KA_SCHLAFEN; }
+  uint8_t     figurArt()   const { return anim; }
+  int         figurX()     const { return posX; }
+  bool        figurRechts() const { return anim != KA_LAUFEN || richtung > 0; }
+  uint32_t    figurAlter() const { return (uint32_t)bild * KRUEMEL_ANIM[anim].ms + (millis() - bildAb); }
 
   // Setzt die Menueseite + Kruemel + Sprechblase in EINEM 16-Bit-Canvas zusammen
   // und schiebt sie aufs Display (flackerfrei; die Menueseite ist 8-Bit, daher

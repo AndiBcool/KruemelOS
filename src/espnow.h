@@ -80,6 +80,7 @@ public:
     kopf = schwanz = 0; neueNachricht = false;
     zielBroadcast();
 
+    funkFrei();                              // Zweitbildschirm gibt ESP-NOW ab
     WiFi.mode(WIFI_STA);
     WiFi.disconnect();
     WiFi.setSleep(false);

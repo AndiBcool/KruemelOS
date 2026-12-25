@@ -60,6 +60,7 @@ public:
   bool starteHotspot() {
     if (laeuft) stoppen();
     passwortLaden();
+    funkFrei();
     WiFi.mode(WIFI_AP);
     if (!WiFi.softAP(apName, apPass.c_str())) { meldung = T("Hotspot-Fehler", "Hotspot error"); return false; }
     adresse = WiFi.softAPIP().toString();

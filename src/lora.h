@@ -82,6 +82,9 @@ public:
   int geraeteOben = 0, letzteDbm = 0;
   bool antenneOk = false, an = false, jeEmpfangen = false;
 
+  // Laufende Nummer (ab 1) der aeltesten Zeile in verlauf
+  uint32_t ersteNummer() const { return merkZaehler - verlauf.size() + 1; }
+
   // Eigener Name (Einstellungen -> "LoRa-Name", NVS "lname"). Leer = ADVxx.
   // Meshtastic: long_name (max. 24 Byte lt. mesh.proto) + Kurzname (4 Zeichen),
   // MeshCore: steht vor jeder Gruppennachricht ("Name: Text").

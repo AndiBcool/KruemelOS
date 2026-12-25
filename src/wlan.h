@@ -38,6 +38,7 @@ public:
   // Verbinden erledigt autoTakt() in der Hauptschleife, damit das Menue sofort
   // reagiert (und der Kruemel waehrenddessen laufen kann).
   void autoVerbindenStart() {
+    funkFrei();
     WiFi.mode(WIFI_STA);
     WiFi.setSleep(false);   // Modem-Stromsparen AUS: dessen periodisches Aufwachen
                             // laesst sonst die MP3-Wiedergabe in Abstaenden springen.
@@ -77,6 +78,8 @@ public:
     else WiFi.begin(zielName.c_str());
   }
 
+  // sucht oder verbindet gerade: das Funkteil wechselt die Kanaele
+  bool beschaeftigt() const { return laeuft || verbindet || autoScan; }
   bool verbunden() const { return gewollt && WiFi.status() == WL_CONNECTED; }
   bool verbundenMit(const Netz &n) const { return verbunden() && WiFi.SSID() == n.name; }
 
@@ -121,7 +124,7 @@ public:
     ansicht = LISTE;
     kennwort = "";
     WiFi.scanDelete();
-    if (!gewollt) WiFi.mode(WIFI_OFF);
+    if (!gewollt) { funkFrei(); WiFi.mode(WIFI_OFF); }
     liste.clear();
     liste.shrink_to_fit();
     wahl = 0;
@@ -219,6 +222,7 @@ private:
     grund = 0;
     gewollt = verbindet = true;
     startAb = millis();
+    funkFrei();
     WiFi.mode(WIFI_STA);
     WiFi.setSleep(false);   // Modem-Stromsparen AUS: dessen periodisches Aufwachen
                             // laesst sonst die MP3-Wiedergabe in Abstaenden springen.
@@ -258,6 +262,7 @@ private:
   int suchen() {
     bool an = true;
     esp_err_t e = ESP_OK;
+    funkFrei();
     if (!gewollt) {                  // eine Verbindung nicht kappen
       an = WiFi.mode(WIFI_STA);
       WiFi.disconnect();

@@ -26,6 +26,7 @@ public:
     zaehler = 0;
     for (auto &k : neuKanal) k = 0;
     huepfen = !verbunden;
+    funkFrei();
     if (!verbunden) { WiFi.mode(WIFI_STA); WiFi.disconnect(); delay(100); }
     kanal = verbunden ? WiFi.channel() : 1;
     if (kanal < 1 || kanal > 13) kanal = 1;

@@ -12,6 +12,7 @@
 #include "tastatur_belegung.h"
 #include "tastatur_adv.h"
 #include "text.h"
+#include "funkwechsel.h"
 #include "buddy.h"
 #include "geraet.h"
 #include "wlan.h"
@@ -20,6 +21,8 @@
 #include "bluetooth.h"
 #include "lora.h"
 #include "espnow.h"
+#include "zweitschirm.h"
+#include "mitschnitt.h"
 #include "infrarot.h"
 #include "usbspeicher.h"
 #include "wlanwache.h"
@@ -52,6 +55,8 @@ ImuSensor   imu;
 Bluetooth   bt;
 LoRaFunk    lora;
 EspNowFunk  espnow;
+ZweitSchirm zweit;                // kabelloser Zweitbildschirm (ESP-NOW im Hintergrund)
+Mitschnitt  mit;                  // liest gezeichnete Seiten fuer ihn mit
 Infrarot    ir;
 UsbSpeicher usbSp;
 WlanWache   wache;
@@ -94,7 +99,7 @@ static const Farben FARBEN[] = {
 static const int FARBEN_N = sizeof(FARBEN) / sizeof(FARBEN[0]);
 
 // --- Seiten und Menues ------------------------------------------------
-enum Seite : uint8_t { S_MENUE, S_EINST, S_TASTEN, S_SYSTEM, S_BUDDY, S_SDMENU, S_SD, S_WLAN, S_WLANMENU, S_GPS, S_BT, S_UHR, S_TEXT, S_LORA, S_ESPNOW, S_IR, S_NOTIZ, S_NFC, S_SUBGHZ, S_NETZ, S_MP3, S_WEB, S_AUDIO, S_USB, S_UHRMENU, S_WECKER, S_WELTZEIT, S_WLANANA, S_DEAUTH, S_WAAGE, S_LEER };
+enum Seite : uint8_t { S_MENUE, S_EINST, S_TASTEN, S_SYSTEM, S_BUDDY, S_SDMENU, S_SD, S_WLAN, S_WLANMENU, S_GPS, S_BT, S_UHR, S_TEXT, S_LORA, S_ESPNOW, S_IR, S_NOTIZ, S_NFC, S_SUBGHZ, S_NETZ, S_MP3, S_WEB, S_AUDIO, S_USB, S_UHRMENU, S_WECKER, S_WELTZEIT, S_WLANANA, S_DEAUTH, S_WAAGE, S_ESPMENU, S_ZWEIT, S_LEER };
 
 // Unterseiten der Bluetooth-Seite (als sichtbares Menue)
 enum BtScreen : uint8_t { BT_MENU, BT_SCAN, BT_BEACON, BT_TASTE, BT_TRACKER, BT_FERN };
@@ -154,7 +159,7 @@ static int iconFuer(Seite s) {
     case S_GPS:    return IC_GPS;
     case S_UHR: case S_UHRMENU: case S_WECKER: case S_WELTZEIT: return IC_UHR;
     case S_LORA:   return IC_LORA;
-    case S_ESPNOW: return IC_NODES;
+    case S_ESPNOW: case S_ESPMENU: case S_ZWEIT: return IC_NODES;
     case S_NFC:    return IC_NFC;
     case S_SUBGHZ: return IC_SUBGHZ;
     case S_IR:     return IC_IR;
@@ -176,7 +181,7 @@ static const Eintrag MENUE[] = {
   { "GPS",           S_GPS },
   { "Uhr",           S_UHRMENU },
   { "LoRa",          S_LORA },
-  { "ESP-NOW",       S_ESPNOW },
+  { "ESP-NOW",       S_ESPMENU },
   { "NFC",           S_NFC },
   { "Sub-GHz (CC1101)", S_SUBGHZ },
   { "Infrarot",      S_IR },
@@ -211,6 +216,12 @@ static int uhrMenueWahl = 0, weltWahl = 0;
 static const char *WLANMENU[] = { "Netze suchen", "WLAN-Analyse", "Deauth-Wächter", "Netzwerk-Tools", "Wardriving" };
 static const char *WLANMENU_EN[] = { "Scan networks", "Wi-Fi analysis", "Deauth guard", "Network tools", "Wardriving" };
 static const int WLANMENU_N = 5;
+// Untermenue "ESP-NOW": Chat mit Geraeten in der Naehe, Zweitbildschirm.
+static const int ESPMENU_N = 2;
+static int espMenueWahl = 0;
+static const char *espMenueName(int i) { return i == 0 ? T("Geräte & Chat", "Chat, devices")
+       : schriftWahl ? T("2. Bildschirm", "2nd screen") : T("Zweitbildschirm", "Second screen"); }   // grosse Schrift: muss in die Kachel passen
+static bool zweitVergessen = false;     // N gedrueckt: Rueckfrage "neu koppeln"
 static int wlanAnaSicht = 0;            // 0 = Kanäle, 1 = offene Netze
 static int wlanOffenWahl = 0;
 static const char *wlanMenueName(int i) { return sprache ? WLANMENU_EN[i] : WLANMENU[i]; }
@@ -295,7 +306,9 @@ static uint32_t gagAb = 0, gagNaechste = 0, letzteEingabe = 0;
 static bool     nachrichtNeu = false;
 static uint32_t nachrichtAb = 0, boteAb = 0;
 static uint8_t  boteStufe = 0;
+static const char *boteText = nullptr;   // eigener Text (Zweitbildschirm-Hinweis), sonst "Neue Nachricht!"
 static void neueNachricht() {
+  boteText = nullptr;
   ton.spielen(TON_MELDUNG);
   nachrichtNeu = true; nachrichtAb = millis();
   if (boteStufe == 0) boteStufe = 1;
@@ -323,7 +336,7 @@ static int bereichVonSeite(Seite s) {
     case S_WLAN: case S_WLANMENU: return B_WLAN;
     case S_GPS:    return B_GPS;
     case S_LORA:   return B_LORA;
-    case S_ESPNOW: return B_ESPNOW;
+    case S_ESPNOW: case S_ESPMENU: return B_ESPNOW;
     case S_BT:     return B_BT;
     case S_IR:     return B_IR;
     case S_NFC:    return B_NFC;
@@ -401,7 +414,10 @@ static void einstellungenLaden() {
 
 // --- Zeichnen ---------------------------------------------------------
 static bool titelLaeuft = false;   // Titel ist Lauftext -> regelmaessig neu zeichnen
+static uint8_t zweitAnsicht();
 static void rahmen(const char *titel, const char *rechts, const char *hilfe) {
+  mit.titel(titel);
+  if (zweit.an && zweitAnsicht() != KS_LISTE) zweit.hinweis(titel, hilfe);
   const Farben &f = farbe();
   bild.fillScreen(f.hg);
   bild.fillRect(0, 0, W, KOPF, f.kopf);
@@ -428,6 +444,18 @@ static void rahmen(const char *titel, const char *rechts, const char *hilfe) {
   if (wlan.verbunden()) {                  // kleines Empfangszeichen links neben dem Akku
     const int bx = grenze - 11;
     for (int i = 0; i < 3; i++) bild.fillRect(bx + i * 4, 16 - i * 4, 3, 4 + i * 4, f.kopfText);
+    grenze = bx - 8;
+  }
+  if (zweit.verbunden()) {                 // Zweitbildschirm verbunden: zwei kleine Bildschirme
+    const int bx = grenze - 15;
+    bild.drawRect(bx, 7, 10, 8, f.kopfText);
+    bild.fillRect(bx + 5, 11, 10, 8, f.kopfText);
+    grenze = bx - 8;
+  } else if (zweit.an) {                   // an, aber kein Display da: nur Umrisse
+    const int bx = grenze - 15;
+    bild.drawRect(bx, 7, 10, 8, f.kopfText);
+    bild.fillRect(bx + 5, 11, 10, 8, f.kopf);
+    bild.drawRect(bx + 5, 11, 10, 8, f.kopfText);
     grenze = bx - 8;
   }
   if (espnow.an) {                         // ESP-NOW-Anzeige in der Statusleiste
@@ -476,6 +504,7 @@ static String passtEin(const Schrift &s, const char *name, int maxB);
 // einIcon = ein festes Symbol fuer alle Zeilen; iconCb = Symbol je Zeile.
 static void liste(int anzahl, int wahl, const char *(*name)(int), String (*wert)(int),
                   int einIcon = IC_NONE, Icon (*iconCb)(int) = nullptr) {
+  mit.liste(anzahl, wahl, name, wert, nullptr);
   const Farben &f = farbe();
   const Schrift &s = schrift();
   const int sichtbar = schriftWahl ? 2 : 3;
@@ -774,6 +803,7 @@ static String passtEin(const Schrift &s, const char *name, int maxB) {
 // Hauptmenue-Stil 0: EINE riesige Kachel, ein Menuepunkt gross. Blaettern
 // mit ; . (Pfeil hoch/runter), Punkte unten zeigen die Position.
 static void menueRiesen() {
+  mit.liste(MENUE_N, menueWahl, menueName, nullptr, nullptr);
   const Farben &f = farbe();
   const int x = 24, y = KOPF + 4, w = W - 48, h = (H - FUSS) - (KOPF + 4) - 8;
   bild.fillRoundRect(x, y, w, h, 10, f.hg);
@@ -809,6 +839,7 @@ static void menueRiesen() {
 // gewaehlt: grau + gelber Rand + gelbes Symbol + weisse Schrift.
 // Gewaehlt: gelb + grauer Rand + dunkle Schrift/Symbol.
 static void menueKacheln() {
+  mit.liste(MENUE_N, menueWahl, menueName, nullptr, nullptr);
   const Farben &f = farbe();
   const Schrift &s = schrift();
   const int sichtbar = 3;
@@ -848,6 +879,7 @@ static void menueKacheln() {
 static void kachelListe(int anzahl, int wahl, const char *(*name)(int), String (*wert)(int),
                         int einIcon = IC_NONE, Icon (*iconCb)(int) = nullptr,
                         int (*status)(int) = nullptr) {
+  mit.liste(anzahl, wahl, name, wert, status);
   const Farben &f = farbe();
   const Schrift &s = schrift();
   const int sichtbar = schriftWahl ? 2 : 3;
@@ -1183,6 +1215,7 @@ static void fernTippen(const Taste &t) {
   if (fernLernen) {
     flip.meldung = zeig + T(": Fernbed. ranhalten", ": hold remote close"); fernMeldAb = millis();
     zeichnen();
+    if (groveBelegt) { fernMeldung(T("Am Grove steckt das Display", "Grove is used by display")); return; }
     if (!ir.lernen()) { fernMeldung(T("Nichts empfangen", "Nothing received")); return; }
     std::vector<String> weg;                              // alte Belegung dieser Taste ersetzen
     for (const String &n : flip.irKnopf) if (fernPasst(k, fernNorm(n))) weg.push_back(n);
@@ -1864,6 +1897,7 @@ static void loraDetailZeichnen() {
     bild.fillTriangle(x0, y0, x1, y1, x3, y3, F.wahl);
     bild.fillTriangle(x0, y0, x2, y2, x3, y3, F.wahl);
     if (!kompRef) textLinks(bild, SCHRIFT_KLEIN, "N", cx - 3, cy - r + 11, inf);
+    if (k_grafik_t *q = mit.grafik(KB_PFEIL)) { q->a = ((int)lround(a * 180 / PI) % 360 + 360) % 360; q->b = !kompRef; }
   } else {
     textLinks(bild, SCHRIFT_MITTEL, "?", cx - 4, cy + 6, inf);
   }
@@ -2306,6 +2340,10 @@ static void wlanAnaSeite() {
   char rechts[16];
   snprintf(rechts, sizeof rechts, T("Tipp: %d", "Tip: %d"), best);
   rahmen(T("Kanäle", "Channels"), rechts, T(", / Ansicht  R neu  ESC", ", / view  R rescan  ESC"));
+  if (k_grafik_t *g = mit.grafik(KB_KANAELE, true)) {
+    g->anzahl = 13; g->betont = best - 1;
+    for (int k = 1; k <= 13; k++) g->w[k - 1] = min(anz[k], 255);
+  }
   const int x0 = 8, bw = (W - 16) / 13, basis = 104, hMax = 56;
   for (int k = 1; k <= 13; k++) {
     const int x = x0 + (k - 1) * bw;
@@ -2861,6 +2899,7 @@ static void waageSeite() {
   const bool eben = fabsf(nx) < 1.0f && fabsf(ny) < 1.0f;
   bild.fillCircle(bx, by, 7, eben ? (uint16_t)0x07E0 : (uint16_t)0xFFE0);
   bild.drawCircle(bx, by, 7, f);
+  if (k_grafik_t *g = mit.grafik(KB_WAAGE)) { g->a = lroundf(nx * 10); g->b = lroundf(ny * 10); g->w[0] = eben; }
   char t[16];                                       // auf 0,1 Grad, ohne "-0.0"
   snprintf(t, sizeof t, "%+.1f°", roundf(nx * 10) / 10 + 0.0f); textLinks(bild, SCHRIFT_MITTEL, t, 116, 56, f);
   snprintf(t, sizeof t, "%+.1f°", roundf(ny * 10) / 10 + 0.0f); textLinks(bild, SCHRIFT_MITTEL, t, 116, 82, f);
@@ -3485,11 +3524,11 @@ static void nfcSeite() {
   // Emulations-Modus: NTAG/Ultralight nachstellen, Lesegeraet dranhalten.
   if (nfc.emuAktiv) {
     rahmen("NFC Emulation", "", "ESC stop");
-    textLinks(bild, SCHRIFT_MITTEL, T("Emuliere Tag", "Emulating tag"), 8, 40, f);
-    const Schrift &ue = textBreite(bild, SCHRIFT_MITTEL, nfc.uid.c_str()) <= W - 16
+    textLinks(bild, SCHRIFT_MITTEL, nfc.dumpDatei ? T("Dump aus Datei", "Dump from file") : T("Emuliere Tag", "Emulating tag"), 8, 40, f);
+    const Schrift &ue = textBreite(bild, SCHRIFT_MITTEL, nfc.emuUid.c_str()) <= W - 16
                         ? SCHRIFT_MITTEL : SCHRIFT_KLEIN;
-    textLinks(bild, ue, nfc.uid.c_str(), 8, 62, f);
-    textUmbruch(SCHRIFT_KLEIN, T("Typ: ", "Type: ") + nfc.typ, 8, 84, inf);
+    textLinks(bild, ue, nfc.emuUid.c_str(), 8, 62, f);
+    textUmbruch(SCHRIFT_KLEIN, T("Typ: ", "Type: ") + nfc.emuTyp, 8, 84, inf);
     const char *zust = nfcEmuState == 4 ? T("Zustand: gelesen (aktiv)", "State: read (active)")
                      : nfcEmuState == 3 ? T("Zustand: bereit", "State: ready")
                      : nfcEmuState == 5 ? T("Zustand: angehalten", "State: halted")
@@ -3540,11 +3579,20 @@ static void nfcSeite() {
          : !nfc.karteDa ? T("ESC zurück", "ESC back")
          : nfc.sak != 0 ? T("Enter Infos  S sich.  ESC", "Enter info  S save  ESC")
          : dumpDa ? T("D ausl.  K klon.  E emul.  ESC", "D dump  K clone  E emul.  ESC") : T("S sich.  D ausl.  E emul.  ESC", "S save  D dump  E emul.  ESC"));
+  if (!nfc.karteDa && nfc.dumpDatei) {       // geladener Dump: Herkunft klar zeigen
+    const bool ok = !nfc.dumpFehler.length();
+    textLinks(bild, SCHRIFT_MITTEL, T("Dump aus Datei", "Dump from file"), 8, 44, farbe().wahl);
+    textLinks(bild, SCHRIFT_KLEIN, ok ? nfc.dumpUid.c_str() : nfc.dumpFehler.c_str(), 8, 62, f);
+    textLinks(bild, SCHRIFT_KLEIN, ((ok ? nfc.dumpTyp + ", " : String("")) + nfc.dumpSeiten + T(" Seiten", " pages")).c_str(), 8, 76, f);
+    textLinks(bild, SCHRIFT_KLEIN, ok ? T("E Emulieren    L andere Datei", "E emulate    L other file") : T("L andere Datei", "L other file"), 8, 90, f);
+    textLinks(bild, SCHRIFT_KLEIN, T("Karte auflegen: D oder K", "Place card: D or K"), 8, 104, f);
+    return;
+  }
   if (!nfc.karteDa) {
     textLinks(bild, SCHRIFT_MITTEL, T("Karte dranhalten", "Hold card close"), 8, 44, f);
     textLinks(bild, SCHRIFT_KLEIN, T("S Speichern    D Auslesen", "S save    D dump"), 8, 62, f);
     textLinks(bild, SCHRIFT_KLEIN, T("K Klonen    E Emulieren", "K clone    E emulate"), 8, 76, f);
-    textLinks(bild, SCHRIFT_KLEIN, T("L Klon aus Datei", "L clone from file"), 8, 90, f);
+    textLinks(bild, SCHRIFT_KLEIN, T("L Dump aus Datei laden", "L load dump from file"), 8, 90, f);
     textLinks(bild, SCHRIFT_KLEIN, T("W Beschreiben: /nfc/schreib.txt", "W write: /nfc/schreib.txt"), 8, 104, f);
     return;
   }
@@ -3582,6 +3630,8 @@ static void nfcSeite() {
     textLinks(bild, SCHRIFT_KLEIN, m.c_str(), 8, y + 18, f);
   } else if (nfc.emuMeldung.length()) {
     textLinks(bild, SCHRIFT_KLEIN, nfc.emuMeldung.c_str(), 8, y + 18, inf);
+  } else if (nfc.dumpDatei && !nfc.dumpFehler.length()) {
+    textLinks(bild, SCHRIFT_KLEIN, T("E emuliert Dump aus Datei", "E emulates dump from file"), 8, y + 18, farbe().wahl);
   } else if (zufall) {
     textLinks(bild, SCHRIFT_KLEIN, T("Bankkarte? -> NFC > Card Check", "Bank card? -> NFC > Card Check"), 8, y + 18, inf);
   } else if (nfc.sak != 0) {
@@ -3691,6 +3741,13 @@ static void funkSeite() {
     for (int i = 0; i < SubGhz::BINS; i++) {
       const int h = constrain((int)((funk.spektrum[i] - boden) * hmax / (decke - boden)), 1, hmax);
       bild.fillRect(x0 + i * bw, yb - h, bw - 1 > 0 ? bw - 1 : 1, h, funk.spektrum[i] >= lo + 10 ? farbe().wahl : f);
+    }
+    if (k_grafik_t *g = mit.grafik(KB_BALKEN)) {
+      g->anzahl = SubGhz::BINS;
+      for (int i = 0; i < SubGhz::BINS; i++) {
+        g->w[i] = constrain((int)((funk.spektrum[i] - boden) * 100 / (decke - boden)), 0, 100);
+        if (funk.spektrum[i] == hi && hi >= lo + 10) g->betont = i;
+      }
     }
     bild.drawFastHLine(x0, yb, W - 12, inf);
     char pk[40];
@@ -3965,10 +4022,23 @@ static void analyzerZeichnen() {
   bild.drawFastHLine(6, sybas + 1, W - 12, f.info);
   const float norm = audioLab.spitzeMag > 0.0005f ? audioLab.spitzeMag : 0.0005f;
   const int bins = AudioLab::N / 2 - 2;
+  // Zweitbildschirm: Spektrum (je Balken der hoechste Wert seiner Gruppe) und dahinter die Wellenform
+  k_grafik_t *gr = mit.grafik(KB_ANALYSE);
+  const int je = (bins + K_SPEKTRUM - 1) / K_SPEKTRUM;
+  if (gr) {
+    gr->anzahl = K_SPEKTRUM + K_WELLE;
+    for (int i = 0; i < K_WELLE; i++)
+      gr->w[K_SPEKTRUM + i] = constrain(100 + (int)lroundf(audioLab.roh[i * AudioLab::N / K_WELLE] / sp * 100), 0, 200);
+  }
   for (int k = 2; k < AudioLab::N / 2; k++) {
     const int x = 8 + (k - 2) * (W - 16) / bins;
     int h = (int)lroundf(audioLab.mag[k] / norm * sh);
     h = constrain(h, 0, sh);
+    if (gr) {
+      uint8_t &q = gr->w[(k - 2) / je];
+      q = max((int)q, h * 100 / sh);
+      if (k == audioLab.spitzeBin) gr->betont = (k - 2) / je;
+    }
     bild.drawFastVLine(x, sybas - h, h, k == audioLab.spitzeBin ? f.text : f.wahl);
   }
 }
@@ -4050,6 +4120,7 @@ static void freqZeichnen() {
   bild.drawRect(bx, by, bw, bh, f.info);
   const int fw = constrain((int)(freqStaerke / 25.0f * bw), 0, bw);
   bild.fillRect(bx + 1, by + 1, max(0, fw - 2), bh - 2, freqErkannt ? f.wahl : f.info);
+  if (k_grafik_t *g = mit.grafik(KB_PEGEL)) { g->w[0] = constrain((int)(freqStaerke * 4), 0, 100); g->w[1] = constrain((int)(freqSchwelle * 4), 0, 100); }
   const int sx = bx + constrain((int)(freqSchwelle / 25.0f * bw), 0, bw);
   bild.drawFastVLine(sx, by - 3, bh + 6, f.text);     // Schwelle
 }
@@ -4077,6 +4148,7 @@ static void geraeuscheZeichnen() {
   const int fw = constrain((int)(audioLab.peak * bw), 0, bw);
   bild.fillRect(bx + 1, by + 1, max(0, fw - 2), bh - 2, f.info);
   const int sx = bx + constrain((int)(geraeusch.schwelle() * bw), 0, bw);
+  if (k_grafik_t *g = mit.grafik(KB_PEGEL)) { g->w[0] = constrain((int)(audioLab.peak * 100), 0, 100); g->w[1] = constrain((int)(geraeusch.schwelle() * 100), 0, 100); }
   bild.drawFastVLine(sx, by - 3, bh + 6, f.text);     // Schwelle
 }
 
@@ -4185,7 +4257,7 @@ static void audioLabSeite() {
 
 // Sprechblase ueber dem stehenden Boten-Kruemel (weiss, dunkler Rand, wie im Menue).
 static void boteBlase() {
-  const char *t = T("Neue Nachricht!", "New message!");
+  const char *t = boteText ? boteText : T("Neue Nachricht!", "New message!");
   const int bw = textBreite(bild, SCHRIFT_MITTEL, t) + 16, bh = 22;
   const int mitte = gagX + buddy.laufBreite() / 2;
   int bx = constrain(mitte - bw / 2, 4, W - bw - 4);
@@ -4198,6 +4270,232 @@ static void boteBlase() {
   bild.fillRoundRect(bx, by, bw, bh, 5, 0xFFFF);
   bild.drawRoundRect(bx, by, bw, bh, 5, rand);
   textLinks(bild, SCHRIFT_MITTEL, t, bx + 8, by + 16, farbe().wahlText);
+}
+
+// --- Zweitbildschirm --------------------------------------------------
+static void espMenueSeite() {
+  rahmen("ESP-NOW", "", T("Enter öffnen   ESC zurück", "Enter open   ESC back"));
+  static Icon (*icon)(int) = [](int i) { return i == 0 ? IC_NODES : IC_TV; };
+  kachelListe(ESPMENU_N, espMenueWahl, espMenueName, nullptr, IC_NONE, icon);
+}
+
+static void zweitEin() { if (zweit.einschalten()) speicher.putBool("zweit", true); }
+// Verbindungsart umschalten. An bleibt an, nur der Weg wechselt.
+static void zweitWeg() {
+  const bool war = zweit.an;
+  if (war) { zweit.ausschalten(); mit.aufraeumen(); }
+  zweit.kabel = !zweit.kabel;
+  speicher.putBool("zkabel", zweit.kabel);
+  if (war) zweit.einschalten();
+}
+static void zweitAus() { zweit.ausschalten(); mit.aufraeumen(); speicher.putBool("zweit", false); }
+// Zwei Kaesten rechts unten: An | Aus, der gueltige ist gefuellt. Links daneben Akku und RAM.
+static void zweitSchalter() {
+  const Farben &F = farbe();
+  const int bw = 54, bh = 27, y = H - FUSS - bh - 1, x0 = W - 6 - 2 * bw - 4;
+  for (int i = 0; i < 2; i++) {
+    const int x = x0 + i * (bw + 4);
+    const bool gilt = zweit.an == (i == 0);
+    const char *t = i == 0 ? T("An", "On") : T("Aus", "Off");
+    if (gilt) bild.fillRoundRect(x, y, bw, bh, 7, i == 0 ? F.wahl : F.info);
+    bild.drawRoundRect(x, y, bw, bh, 7, F.info);
+    textLinks(bild, SCHRIFT_MITTEL, t, x + (bw - textBreite(bild, SCHRIFT_MITTEL, t)) / 2, y + 20, !gilt ? F.info : i == 0 ? F.wahlText : F.hg);
+  }
+  char t[32];
+  snprintf(t, sizeof t, T("Akku %d%%", "Battery %d%%"), max(akku, 0));
+  textLinks(bild, SCHRIFT_KLEIN, t, 8, y + 11, akku >= 0 && akku <= 15 ? (uint16_t)0xF800 : F.text);
+  snprintf(t, sizeof t, "RAM %u KB", (unsigned)(ESP.getFreeHeap() / 1000));
+  textLinks(bild, SCHRIFT_KLEIN, t, 8, y + 25, F.info);
+}
+
+static void zweitSeite() {
+  const Farben &F = farbe();
+  const char *gross = "", *klein = "", *fuss = "";
+  char ram[72];
+  switch (zweit.lage()) {
+    case ZweitSchirm::AUS:
+      gross = zweit.kabel ? T("Aus (Kabel)", "Off (cable)") : T("Aus (Funk)", "Off (radio)");
+      klein = T("Zeigt GPS, Chat und Menüs groß auf einem ESP32-Display.", "Shows GPS, chat and menus large on an ESP32 display.");
+      fuss  = T("Enter an   K Funk/Kabel   ESC", "Enter on   K radio/cable   ESC"); break;
+    case ZweitSchirm::KEIN_RAM:
+      gross = T("RAM ist knapp", "Low on RAM");
+      snprintf(ram, sizeof ram, T("Frei: %u KB, nötig: %u KB. Startet dann von allein.", "Free: %u KB, needed: %u KB. Then it starts by itself."),
+               (unsigned)(ESP.getFreeHeap() / 1000), (unsigned)(ZweitSchirm::ramNoetig(zweit.kabel) / 1000));
+      klein = ram;
+      fuss  = T("A aus   ESC", "A off   ESC"); break;
+    case ZweitSchirm::PAUSE:
+      gross = T("Startet ...", "Starting ...");
+      klein = zweit.kabel ? T("Einen Moment.", "One moment.") : T("Wartet, bis das WLAN frei ist.", "Waiting for Wi-Fi to be free.");
+      fuss  = T("A aus   ESC", "A off   ESC"); break;
+    case ZweitSchirm::SUCHT:
+      gross = T("Suche Display ...", "Searching ...");
+      klein = zweit.displayBelegt() ? T("Display ist noch gekoppelt. Dort \"Neu koppeln\" antippen.", "Display is still paired. Tap \"Pair again\" there.")
+                                    : T("Display einschalten und in die Nähe legen.", "Switch on the display and place it nearby.");
+      fuss  = T("K Funk/Kabel   A aus   ESC", "K radio/cable   A off   ESC"); break;
+    case ZweitSchirm::GEFUNDEN:
+      gross = T("Display gefunden", "Display found");
+      klein = T("Enter drücken, dann erscheint auf beiden Geräten eine Zahl.", "Press Enter, then both devices show a number.");
+      fuss  = T("Enter koppeln   A aus   ESC", "Enter pair   A off   ESC"); break;
+    case ZweitSchirm::KOPPELT:
+      gross = T("Koppelt ...", "Pairing ...");
+      klein = T("Einen Moment.", "One moment.");
+      fuss  = T("ESC abbrechen", "ESC cancel"); break;
+    case ZweitSchirm::CODE: {
+      rahmen(T("Koppeln", "Pairing"), "", T("Enter ja   ESC nein", "Enter yes   ESC no"));
+      char t[12];
+      snprintf(t, sizeof t, "%03u %03u", (unsigned)(zweit.code() / 1000), (unsigned)(zweit.code() % 1000));
+      const Schrift riesig = { &fonts::DejaVu40, 29, 22, 3 };
+      textLinks(bild, riesig, t, (W - textBreite(bild, riesig, t)) / 2, 70, F.wahl);
+      textUmbruch(SCHRIFT_KLEIN, T("Dieselbe Zahl am Display? Dann an beiden bestätigen.", "Same number on the display? Then confirm on both."), 8, 92, F.text);
+      return;
+    }
+    case ZweitSchirm::WARTET:
+      if (zweit.kabel) {
+        gross = T("Wartet ...", "Waiting ...");
+        klein = T("Grove an Display-UART: G2 an RX, G1 an TX, GND an GND.", "Grove to display UART: G2 to RX, G1 to TX, GND to GND.");
+        fuss  = T("K Funk/Kabel   A aus   ESC", "K radio/cable   A off   ESC"); break;
+      }
+      gross = zweit.displayNeu ? T("Neu koppeln?", "Pair again?") : T("Wartet ...", "Waiting ...");
+      klein = zweit.displayNeu ? T("Das Display ist nicht mehr gekoppelt. N drücken.", "The display is no longer paired. Press N.")
+                               : T("Verbindet sich von allein, sobald das Display an ist.", "Connects by itself once the display is on.");
+      fuss  = T("N neu koppeln   A aus   ESC", "N pair again   A off   ESC"); break;
+    case ZweitSchirm::SPART: case ZweitSchirm::DA:
+      gross = T("Verbunden", "Connected");
+      if (zweit.kabel) {
+        klein = T("Über Kabel. WLAN und Bluetooth bleiben frei.", "By cable. Wi-Fi and Bluetooth stay free.");
+        fuss  = T("K Funk/Kabel   A aus   ESC", "K radio/cable   A off   ESC"); break;
+      }
+      klein = T("Läuft weiter und spart Strom, wenn nichts passiert.", "Keeps running, saves power when nothing happens.");
+      fuss  = T("N neu koppeln   A aus   ESC", "N pair again   A off   ESC"); break;
+  }
+  if (zweitVergessen) fuss = T("Wirklich? N = ja   ESC nein", "Sure? N = yes   ESC no");
+  rahmen(T("Zweitbildschirm", "Second screen"), "", fuss);
+  textUmbruch(SCHRIFT_GROSS, gross, 8, 49, zweit.verbunden() ? F.wahl : F.text);
+  textUmbruch(SCHRIFT_KLEIN, klein, 8, 65, F.info);
+  zweitSchalter();
+}
+
+// Welche Ansicht gehoert auf dem Zweitbildschirm zur aktuellen Seite?
+static uint8_t zweitAnsicht() {
+  if (weckerKlingelt) return KS_LISTE;
+  if (seite == S_BUDDY) return KS_KRUEMEL;
+  if (seite == S_GPS && gpsAnsicht != GA_MENUE) return KS_GPS;
+  if (seite == S_LORA && lora.an && lora.ansicht == LoRaFunk::CHAT && (lora.proto == LoRaFunk::P_EIGEN || !loraMenue)) return KS_CHAT;
+  if (seite == S_SUBGHZ && funk.bereit && funkScreen == FUNK_RSSI) return KS_PEGEL;
+  return KS_LISTE;
+}
+// Kennwoerter, Schluessel und Bankkarten bleiben auf dem Cardputer.
+static bool zweitGeheim() {
+  return (seite == S_WLAN && wlan.ansicht == WlanSuche::KENNWORT) || seite == S_WEB || seite == S_TASTEN
+      || (seite == S_LORA && loraKanaele && (loraKanalZeigen >= 0 || loraKanalNeu))
+      || (seite == S_NFC && nfcModus == NM_CARD);
+}
+static bool zweitChatzeile(uint32_t nr, k_chat_t *c) {
+  const uint32_t erste = lora.ersteNummer();
+  if (nr < erste || nr - erste >= lora.verlauf.size()) return false;
+  const String &roh = lora.verlauf[nr - erste];
+  c->eigen = roh.startsWith("> ");
+  const int p = c->eigen ? -1 : roh.indexOf(':');
+  if (p > 0) ZweitSchirm::kopie(c->name, sizeof c->name, roh.substring(0, p).c_str());
+  else       ZweitSchirm::kopie(c->name, sizeof c->name, "?");
+  String text = roh.substring(c->eigen ? 2 : p + 1);
+  text.trim();
+  ZweitSchirm::kopie(c->text, sizeof c->text, text.c_str());
+  return true;
+}
+static void zweitGps() {
+  k_gps_t g = {};
+  const bool fix = gps.fix();
+  if (gps.capDa()) g.merker |= KG_EMPFAENGER;
+  g.sichtbar = gps.sichtbar();
+  if (seite == S_GPS)
+    g.ansicht = gpsAnsicht == GA_SAT ? KA_SATS : gpsAnsicht == GA_KOMPASS ? KA_KOMPASS : gpsAnsicht == GA_ZIEL ? KA_ZIEL : KA_ORT;
+  if (kompRef) { g.merker |= KG_KURS; g.kurs = ((int)lroundf(kompHeading) % 360 + 360) % 360; }
+  if (kompFaehrt()) g.merker |= KG_GENAU;
+  if (imu.vorhanden) g.merker |= KG_SENSOR;
+  if (g.ansicht == KA_ZIEL) {
+    if (zielDa[zielWahl]) g.merker |= KG_ZIELDA;
+    ZweitSchirm::kopie(g.ziel_name, sizeof g.ziel_name, zielName(zielWahl));
+  }
+  if (fix) {
+    const double la = gps.daten.location.lat(), lo = gps.daten.location.lng();
+    g.merker |= KG_FIX;
+    g.benutzt = min((int)gps.daten.satellites.value(), 99);
+    g.lat = (int32_t)lround(la * 1e7); g.lon = (int32_t)lround(lo * 1e7);
+    if (gps.daten.altitude.isValid()) { g.merker |= KG_HOEHE; g.hoehe = constrain((int)gps.daten.altitude.meters(), -999, 32000); }
+    g.tempo = constrain((int)lround(gps.daten.speed.kmph() * 10), 0, 60000);
+    if (gpsAnsicht == GA_ZIEL && zielDa[zielWahl]) {
+      g.merker |= KG_ZIEL;
+      g.ziel_m = (uint32_t)entfernungM(la, lo, zielLat[zielWahl], zielLon[zielWahl]);
+      g.ziel_grad = ((int)lround(peilungGrad(la, lo, zielLat[zielWahl], zielLon[zielWahl])) % 360 + 360) % 360;
+    }
+  }
+  if (!zweit.willSats()) { zweit.gps(g, -1); return; }
+  k_sat_t *s = zweit.satPlatz();
+  int n = 0;
+  for (int i = 0; i < gps.satZahl && n < K_SATS_MAX; i++) {
+    const Gps::Sat &q = gps.sats[i];
+    if (!Gps::frisch(q)) continue;
+    s[n].sys = q.sys; s[n].nr = q.nr; s[n].snr = q.snr;
+    s[n].hoehe = q.azimut < 0 ? -1 : constrain((int)q.hoehe, -1, 90);
+    s[n].azimut = max(0, (int)q.azimut) | (Gps::genutzt(q) ? 0x8000 : 0);
+    n++;
+  }
+  zweit.gps(g, n);
+}
+// Bei jedem Durchlauf: Werte bereitstellen, verschickt wird nur, was sich geaendert hat.
+// Hauptmenue auf dem Zweitbildschirm: gleiches Aussehen, gleicher Kruemel.
+static_assert(MENUE_N <= K_SYMBOLE_MAX, "Symbole passen nicht ins Paket");
+static void zweitMenue() {
+  const Farben &f = farbe();
+  k_menue_t m = {};
+  m.stil = menuStil;
+  m.sichtbar = menuStil == 2 && schriftWahl ? 2 : 3;
+  m.merker = (punkteAn ? KM_PUNKTE : 0) | (akkuStil == 1 ? KM_AKKUBILD : 0) | (mp3.belegt ? KM_MUSIK : 0)
+           | (mp3.belegt && mp3.pause ? KM_MUSIKPAUSE : 0) | (web.laeuft ? KM_WEB : 0) | (wlan.verbunden() ? KM_WLAN : 0);
+  const uint16_t fa[KF_ANZAHL] = { f.hg, f.text, f.info, f.kopf, f.kopfText, f.wahl, f.wahlText };
+  memcpy(m.farbe, fa, sizeof fa);
+  for (int i = 0; i < MENUE_N; i++) m.symbol[i] = iconFuer(MENUE[i].ziel);
+  zweit.menue(m);
+}
+static void zweitFigur() {
+  k_figur_t f = {};
+  f.da = menuKruemel && !buddy.istWeg();
+  f.art = buddy.figurArt(); f.rechts = buddy.figurRechts(); f.x = buddy.figurX(); f.alter = buddy.figurAlter();
+  f.mini_x = wandX; f.mini_dir = wandDir;
+  if (menuKruemel) ZweitSchirm::kopie(f.spruch, sizeof f.spruch, buddy.spruchText());
+  zweit.figur(f);
+}
+
+static void zweitWerte() {
+  zweit.seite = zweitAnsicht();
+  zweit.wach = seite == S_ZWEIT;
+  zweit.gpsSchnell = seite == S_GPS && (gpsAnsicht == GA_KOMPASS || gpsAnsicht == GA_ZIEL);
+  tm l, g;
+  const bool uhr = uhrzeit(l);
+  uint32_t ort = 0;
+  if (uhr) {
+    const time_t t = time(nullptr);
+    localtime_r(&t, &l); gmtime_r(&t, &g);
+    int tage = l.tm_yday - g.tm_yday;
+    if (tage > 1) tage = -1; else if (tage < -1) tage = 1;               // Jahreswechsel
+    ort = (uint32_t)t + tage * 86400 + (l.tm_hour - g.tm_hour) * 3600 + (l.tm_min - g.tm_min) * 60;
+  }
+  zweit.akkuZeit(akku, uhr, ort, sprache == 1);
+  zweit.kruemel(buddy.level(), buddy.expProzent(), buddy.sattWert(), buddy.launeWert(), buddy.schlaeft(), buddy.spruchText(), buddy.spruchNummer());
+  if ((seite == S_GPS || seite == S_LORA) && zweit.willGps()) zweitGps();
+  if (seite == S_MENUE) zweitFigur();
+  if (seite == S_SUBGHZ && funk.bereit && funkScreen == FUNK_RSSI && zweit.willPegel()) {
+    k_pegel_t p = {};
+    p.khz = (uint32_t)lroundf(funk.freq * 1000);
+    p.rssi = constrain((int)funk.rssi, -127, 0); p.spitze = constrain((int)funk.rssiMax, -127, 0);
+    p.anzahl = min(SubGhz::VERLAUF + 0, K_PEGEL_MAX);
+    memcpy(p.verlauf, funk.verlauf + SubGhz::VERLAUF - p.anzahl, p.anzahl);
+    zweit.pegel(p);
+  }
+  if (lora.protoGewaehlt || !lora.verlauf.empty())
+    zweit.chat(lora.dmZiel.length() ? lora.dmZiel.c_str() : LoRaFunk::protoName(lora.proto), lora.ersteNummer(), lora.verlauf.size(),
+               lora.verlaufStatus.data(), uhr ? l.tm_hour * 60 + l.tm_min : -1, lora.letzteDbm);
 }
 
 // Auf diesen (ruhigen) Seiten darf der grosse Lauf-Gag erscheinen. Aktive
@@ -4218,7 +4516,10 @@ static bool gagErlaubt() {
 static void zeichnen() {
   char pos[12];
   tm zeit;
-  if (weckerKlingelt) { weckerBild(); bild.pushSprite(0, 0); return; }
+  const bool geheim = zweitGeheim();
+  if (zweit.an) mit.beginn(zweit, &bild, KOPF, H, farbe().wahlText, zweit.verbunden() && !geheim && zweitAnsicht() == KS_LISTE);
+  if (zweit.an && geheim) mit.geheim(zweit, "KrümelOS", T("Diese Seite zeigt nur der Cardputer.", "Only the Cardputer shows this page."));
+  if (weckerKlingelt) { weckerBild(); mit.ende(); bild.pushSprite(0, 0); return; }
   switch (seite) {
     case S_MENUE:
       if (uhrzeit(zeit)) strftime(pos, sizeof pos, "%H:%M", &zeit);
@@ -4227,6 +4528,7 @@ static void zeichnen() {
       if (menuStil == 0)      menueRiesen();
       else if (menuStil == 1) menueKacheln();
       else                    liste(MENUE_N, menueWahl, menueName, nullptr, IC_NONE, menueListIcon);
+      if (mit.listeDa()) zweitMenue();
       if (tastaturOk) {
         textRechts(bild, SCHRIFT_KLEIN, T("Enter öffnen", "Enter open"), W - 8, H - 5, farbe().info);
         kruemelMini(wandX, H - 13, wandDir > 0, wandStep);   // laeuft unten entlang
@@ -4274,6 +4576,8 @@ static void zeichnen() {
     case S_TEXT:   textSeite();    break;
     case S_LORA:   loraSeite();    break;
     case S_ESPNOW: espnowSeite();  break;
+    case S_ESPMENU: espMenueSeite(); break;
+    case S_ZWEIT:  zweitSeite();   break;
     case S_IR:     irSeite();      break;
     case S_NOTIZ:  notizSeite();   break;
     case S_NFC:    nfcSeite();     break;
@@ -4292,6 +4596,7 @@ static void zeichnen() {
       textLinks(bild, SCHRIFT_GROSS, T("Kommt noch", "Coming soon"), 12, 78, farbe().text);
       break;
   }
+  mit.ende();                                  // ab hier nur noch Kruemels Auftritte
   // Hauptmenue-Modus: Kruemel direkt ins fertige Menue-Bild zeichnen (flackerfrei,
   // da alles in EINEM Canvas), mit kleiner Sprechblase. Sonst Leerlauf-Gag bzw. normal.
   if (seite == S_MENUE && menuKruemel) {
@@ -4403,6 +4708,7 @@ static void kennwortTippen(const Taste &t) {
 }
 
 static void irLernen() {
+  if (groveBelegt) { ir.meldung = T("Grove ist mit Display belegt", "Grove is used by the display"); return; }
   ir.meldung = T("Halt die Fernbedienung ran ...", "Hold the remote close ...");
   zeichnen();
   const bool ok = ir.lernen();
@@ -4628,12 +4934,12 @@ static void espnowTippen(const Taste &t) {
   // ESC: im Chat zurück zur Geräteliste, in der Geräteliste raus ins Hauptmenü.
   const bool escDa = (t.art == TA_ZEICHEN && t.grund == '`');
   if (escDa) {
-    if (!espnow.an) { espnow.beenden(); seite = S_MENUE; return; }
+    if (!espnow.an) { espnow.beenden(); seite = S_ESPMENU; return; }
     if (espnow.ansicht == EspNowFunk::CHAT) {        // Chat -> Geräteliste (sucht wieder)
       espnow.ansicht = EspNowFunk::GERAETE; espnow.geraeteOben = 0; espnowChatOben = 0;
       espnow.scanStart();
     } else {                                          // Geräteliste -> Hauptmenü
-      espnow.beenden(); seite = S_MENUE;
+      espnow.beenden(); seite = S_ESPMENU;
     }
     return;
   }
@@ -4715,10 +5021,7 @@ static void tasteVerarbeiten(const Taste &t) {
       if (seite == S_NETZ) { netzScreen = NETZ_MENU; netzMenuWahl = 0; netz.meldung = ""; }
       if (seite == S_NOTIZ) notizMeldung = "";
       if (seite == S_LORA) { lora.protoGewaehlt = false; loraProtoWahl = 0; lora.fremdPakete = 0; lora.antenneOk = false; lora.meldung = ""; lora.ansicht = LoRaFunk::CHAT; lora.meinFix = false; gps.starten(); }
-      if (seite == S_ESPNOW) {                 // startet in der Geraeteliste mit laufender Suche
-        espnow.ansicht = EspNowFunk::GERAETE; espnow.geraeteOben = 0; espnowChatOben = 0;
-        if (espnow.starten()) espnow.scanStart();
-      }
+      if (seite == S_ESPMENU) espMenueWahl = 0;
       if (seite == S_NFC) { nfc.busExtern = &sd.spi(); nfc.starten(); nfcFile = NF_AUS; nfc.meldung = ""; nfcModus = NM_MENU; nfcMenuWahl = 0; nfcInfo = false; }
       if (seite == S_SUBGHZ) { funkScreen = FUNK_BAND; }
       if (seite == S_IR) { ir.bgoneStop(); ir.bgoneIdx = 0; ir.modus = Infrarot::HAUPT; ir.haupt = 0; ir.markeOffen = false; ir.lernBereit = false; ir.meldung = ""; irFile = IRF_AUS; flip.meldung = ""; }
@@ -4729,6 +5032,31 @@ static void tasteVerarbeiten(const Taste &t) {
         else mp3Wahl = mp3.aktuell;
       }
     }
+  } else if (seite == S_ESPMENU) {
+    if (hoch || runter) espMenueWahl = (espMenueWahl + 1) % ESPMENU_N;
+    if (zurueck || links) seite = S_MENUE;
+    else if (enter || rechts) {
+      if (espMenueWahl == 0) {                 // startet in der Geraeteliste mit laufender Suche
+        seite = S_ESPNOW;
+        espnow.ansicht = EspNowFunk::GERAETE; espnow.geraeteOben = 0; espnowChatOben = 0;
+        if (espnow.starten()) espnow.scanStart();
+      } else { seite = S_ZWEIT; zweitVergessen = false; }
+    }
+  } else if (seite == S_ZWEIT) {
+    const ZweitSchirm::Lage l = zweit.lage();
+    const bool frage = zweitVergessen;
+    zweitVergessen = false;
+    if (l == ZweitSchirm::CODE) {
+      if (enter) zweit.codeOk();
+      else if (zurueck) zweit.codeNein();
+    } else if (l == ZweitSchirm::KOPPELT) {
+      if (zurueck) zweit.codeNein();
+    } else if (zurueck) { if (!frage) seite = S_ESPMENU; }
+    else if (z == 'k') zweitWeg();
+    else if (l == ZweitSchirm::AUS) { if (enter || links || z == 'a') zweitEin(); }     // Pfeile: linker/rechter Kasten
+    else if (enter && l == ZweitSchirm::GEFUNDEN) zweit.koppeln();
+    else if (z == 'a' || rechts) zweitAus();
+    else if (z == 'n' && !zweit.kabel && (l == ZweitSchirm::DA || l == ZweitSchirm::WARTET)) { if (frage) zweit.vergessen(); else zweitVergessen = true; }
   } else if (seite == S_SDMENU) {
     if (hoch)   sdMenueWahl = (sdMenueWahl + SDMENU_N - 1) % SDMENU_N;
     if (runter) sdMenueWahl = (sdMenueWahl + 1) % SDMENU_N;
@@ -5065,7 +5393,9 @@ static void tasteVerarbeiten(const Taste &t) {
         else {
           const String t = sd.leseDatei(flip.pfadVon(nfcFileWahl).c_str());
           const int s = nfc.dateiLaden(t);
-          nfc.meldung = s > 4 ? (String(s) + T(" Seiten geladen - K schreibt", " pages loaded - K writes")) : T("Datei unlesbar", "File unreadable");
+          nfc.meldung = s <= 4 ? String(T("Datei unlesbar", "File unreadable"))
+                      : nfc.dumpFehler.length() ? nfc.dumpFehler + T(" - kein E", " - no E")
+                      : String(T("Geladen: E emulieren, K klonen", "Loaded: E emulate, K clone"));
           nfcFile = NF_AUS;
         }
       }
@@ -5095,6 +5425,7 @@ static void tasteVerarbeiten(const Taste &t) {
       return;
     }
     if (enter && (nfcAndere() ? nfc.andereDa : nfc.karteDa) && !nfc.infos.empty()) {
+      nfc.auftraegeLoeschen();
       nfcInfo = true; nfcInfoAb = 0; nfc.meldung = "";
       return;
     }
@@ -5105,15 +5436,15 @@ static void tasteVerarbeiten(const Taste &t) {
     }
     if (z == 's' && nfc.karteDa) nfcSpeichern();
     if (z == 'd' && nfc.karteDa && nfc.sak == 0) {
-      nfc.dumpStart = true; nfc.dumpFertig = false; nfc.klonFertig = false;
+      nfc.auftrag(nfc.dumpStart); nfc.dumpFertig = false; nfc.klonFertig = false;
       nfcDumpOffen = true; nfc.meldung = T("Lese alle Seiten...", "Reading all pages...");
     }
     if (z == 'k' && nfc.karteDa && nfc.sak == 0 && nfc.dumpSeiten > 4) {
-      nfc.klonStart = true; nfc.klonFertig = false; nfc.dumpFertig = false;
+      nfc.auftrag(nfc.klonStart); nfc.klonFertig = false; nfc.dumpFertig = false;
       nfc.meldung = T("Schreibe auf Tag...", "Writing to tag...");
     }
-    if (z == 'e' && nfc.sak == 0) {        // Emulieren (nur NTAG/Ultralight)
-      nfc.emuStart();                       // emuMeldung wird bei Fehler gesetzt
+    if (z == 'e' && (nfc.dumpDatei || nfc.sak == 0)) {   // Emulieren (nur NTAG/Ultralight)
+      if (!nfc.emuStart()) { nfc.meldung = nfc.emuMeldung; nfc.emuMeldung = ""; }   // Grund immer sichtbar in der Fusszeile
       nfcEmuState = 255;
     }
     if (z == 'w' && nfc.karteDa && nfc.sak == 0) {   // Tag beschreiben (NDEF, von SD)
@@ -5122,15 +5453,16 @@ static void tasteVerarbeiten(const Taste &t) {
       inh.trim();
       if (inh.length() == 0) { nfc.meldung = T("Leer: /nfc/schreib.txt anlegen", "Empty: create /nfc/schreib.txt"); }
       else {
-        nfc.schreibInhalt = inh; nfc.schreibStart = true; nfc.schreibFertig = false;
+        nfc.schreibInhalt = inh; nfc.auftrag(nfc.schreibStart); nfc.schreibFertig = false;
         nfc.dumpFertig = false; nfc.klonFertig = false; nfc.emuMeldung = "";
         nfc.meldung = T("Schreibe NDEF...", "Writing NDEF...");
       }
     }
     if (z == 'l') {                         // Dump aus Datei laden (dann K schreibt)
+      nfc.auftraegeLoeschen();
       flip.browserStart("/nfc", ".txt"); nfcFile = NF_DATEI; nfcFileWahl = 0;
     }
-    if (zurueck || links) { nfcModus = NM_MENU; nfc.meldung = ""; }
+    if (zurueck || links) { nfc.auftraegeLoeschen(); nfcModus = NM_MENU; nfc.meldung = ""; }
     }
   } else if (seite == S_SUBGHZ) {
     if (funkScreen == FUNK_BAND) {
@@ -5359,6 +5691,10 @@ void setup() {
   sdSchlossErzeugen();               // SD-Zugriff zwischen MP3-Task und Hauptablauf absichern
   mp3.starten();                     // Hintergrund-Audio-Task (Core 0)
   buddy.piepst = [] { if (seite == S_BUDDY && kruemelTon) ton.spielen(TON_PIEP); };
+  zweit.chatHolen = zweitChatzeile;
+  funkFreigeben = [](bool wlanAus) { if (zweit.kabel) return; zweit.pauseMelden(wlanAus ? KW_BLUETOOTH : KW_FUNK); zweit.stoppen(wlanAus); if (wlanAus) mit.aufraeumen(); };
+  zweit.kabel = speicher.getBool("zkabel", false);
+  if (speicher.getBool("zweit", false)) zweit.einschalten();   // war beim Ausschalten an
   buddy.stunde = [] { tm z; return uhrzeit(z) ? z.tm_hour : -1; };
   neopixelWrite(21, 0, 0, 0);        // RGB-LED aus
   Serial.printf("[ADV] Board=%d %dx%d Tastatur=%d RAM frei=%u\n",
@@ -5399,8 +5735,19 @@ void loop() {
   if (audioLab.aktiv && seite != S_AUDIO) { if (recAktiv) recStop(); audioLab.beenden(); alMicWunsch = false; }
   if (espnow.an && seite != S_ESPNOW) espnow.beenden();   // Sicherung: ESP-NOW/WLAN aus
 
+  bool neu = false;
+  if (zweit.an) {                                // Zweitbildschirm: laeuft im Hintergrund, Funkteil nur, wenn es frei ist
+    zweitWerte();
+    const bool frei = !espnow.an && !wache.an && !bt.aktiv() && !usbSp.an && !wlan.beschaeftigt() && !wardriving
+                   && !(web.laeuft && web.modus == WebDatei::HOTSPOT);
+    if (zweit.takt(frei, wlan.verbunden())) neu = true;
+    if (mit.nachholen && millis() - mit.zuletzt >= Mitschnitt::TAKT) { mit.nachholen = false; neu = true; }
+    static uint32_t zweitAb = 0;                 // "gefunden" kann auch ohne Taste wieder verfallen
+    if (seite == S_ZWEIT && millis() - zweitAb >= 1000) { zweitAb = millis(); neu = true; }
+  }
+
   uint8_t nummer;
-  bool gedrueckt, neu = false;
+  bool gedrueckt;
   weckerTakt(neu);
   while (tastaturOk && tastatur.ereignis(nummer, gedrueckt)) {
     const Taste t = taste_aus_nummer(nummer);
@@ -5417,6 +5764,7 @@ void loop() {
     }
     tasteVerarbeiten(t);
     letzteEingabe = millis();            // fuer den Leerlauf-Gag
+    if (zweit.an) zweit.aktivitaet();
     nachrichtNeu = false; boteStufe = 0;  // Taste = Nachricht gesehen (LED aus, kein Bote)
     if (gagLaeuft) { gagLaeuft = false; gagNaechste = millis() + 30000; }  // Gag bei Eingabe abbrechen
     if (menuKruemel) { menuKruemel = false; menuNaechste = millis() + random(12000, 30000); }  // Menue-Kruemel weg bei Eingabe
@@ -5456,16 +5804,32 @@ void loop() {
     gagLaeuft = true; gagX = -buddy.laufBreite(); gagFrame = 0; gagAb = millis(); neu = true;
     if (kruemelTon) ton.spielen(TON_PIEP);   // Kruemel piepst, wenn er loslaeuft
   }
+  // Zweitbildschirm kostet Akku: Kruemel erinnert daran, und bei fast leerem Akku geht er aus.
+  static uint32_t zweitErinnertAb = 0, zweitDaAb = 0, zweitLeerAb = 0;
+  static bool zweitWarAn = false, zweitLeerAus = false;
+  if (zweit.an != zweitWarAn) { zweitWarAn = zweit.an; zweitErinnertAb = zweitDaAb = millis(); }
+  if (akku > 20) zweitLeerAus = false;
+  if (!zweit.an || zweit.kabel || akku < 0 || akku > 15 || zweitLeerAus) zweitLeerAb = millis();
+  if (zweit.an && !zweit.kabel) {
+    const uint32_t t = millis();
+    if (zweit.verbunden()) zweitDaAb = t;
+    const char *hinweis = nullptr;
+    if (t - zweitLeerAb >= 60000) {                // eine Minute lang hoechstens 15 %; danach darf man ihn wieder einschalten
+      zweitAus(); zweitLeerAus = true; hinweis = "Akku leer, Funk aus!";
+    } else if (zweit.verbunden() ? t - zweitErinnertAb >= 30 * 60000UL : t - zweitDaAb >= 5 * 60000UL && t - zweitErinnertAb >= 10 * 60000UL)
+      hinweis = zweit.verbunden() ? "Display ist noch an!" : "Display-Funk ist an!";
+    if (hinweis && boteStufe == 0 && !nachrichtNeu) { boteText = hinweis; boteStufe = 1; zweitErinnertAb = t; neu = true; }
+  }
   // Bote: nach dem Nachrichten-Ton (und ohne Tastendruck) kommt Kruemel vorbei.
   if (boteStufe == 1 && !ton.spielt && millis() - nachrichtAb > 400 && !weckerKlingelt) {
-    if (!nachrichtNeu) boteStufe = 0;
+    if (!nachrichtNeu && !boteText) boteStufe = 0;
     else if (seite == S_MENUE) {               // im Menue: sein Menue-Auftritt mit Blase
       menuKruemel = true; buddy.menuBetreten(); menuAb = millis();
-      buddy.ereignis(0, T("Neue Nachricht!", "New message!"));
+      buddy.ereignis(0, boteText ? boteText : T("Neue Nachricht!", "New message!"));
       if (kruemelTon) ton.spielen(TON_PIEP);
       boteStufe = 0; neu = true;
     } else if (seite == S_BUDDY) {             // auf seiner Seite ist er ja schon
-      buddy.ereignis(0, T("Neue Nachricht!", "New message!"));
+      buddy.ereignis(0, boteText ? boteText : T("Neue Nachricht!", "New message!"));
       if (kruemelTon) ton.spielen(TON_PIEP);
       boteStufe = 0; neu = true;
     } else if (gagErlaubt()) {                 // sonst: unten reinlaufen
@@ -5575,6 +5939,9 @@ void loop() {
       bt.starten();
     }
   }
+  // Mit Zweitbildschirm: Bluetooth nach der Suche abschalten, damit er die Liste zeigen kann.
+  if (zweit.an && !zweit.kabel && seite == S_BT && bt.aktiv() && !bt.laeuft && !bt.gattStart && (btScreen == BT_MENU || (btScreen == BT_SCAN && !bt.dauerLog)))
+    bt.funkAus();
   if (seite == S_IR && ir.stoert) ir.stoerTakt();
   if (seite == S_IR && ir.bgoneLaeuft) { ir.bgoneTakt(); neu = true; }
   if (seite == S_NFC) {
@@ -5763,12 +6130,16 @@ void loop() {
     if (millis() - spielBild >= 30) { spielBild = millis(); neu = true; }
   }
 
-  // Alle 30 Minuten Einstellungen/Kruemel-Stand auf SD sichern (schreibt nur bei Aenderung).
+  // Einstellungen/Kruemel-Stand auf SD sichern: alle 30 Minuten und bei jedem
+  // Level-Aufstieg (schreibt nur bei Aenderung).
   {
     static uint32_t sdSicherAb = 0;
-    if (millis() - sdSicherAb >= 30UL * 60UL * 1000UL) {
+    static int sdLevel = buddy.level();
+    const bool aufstieg = buddy.level() > sdLevel;
+    if (aufstieg) { sdLevel = buddy.level(); buddy.jetztSpeichern(); }
+    if (aufstieg || millis() - sdSicherAb >= 30UL * 60UL * 1000UL) {
       sdSicherAb = millis();
-      if (sd.da) { sdNimm(); einstSicherung::sichern(true); sdGib(); }
+      if (sd.da && !usbSp.an) { sdNimm(); einstSicherung::sichern(true); sdGib(); }
     }
   }
 

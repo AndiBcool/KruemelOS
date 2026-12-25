@@ -114,7 +114,7 @@ public:
     s->setActiveScan(true);
     s->setInterval(100);
     s->setWindow(60);
-    s->setMaxResults(60);
+    s->setMaxResults(ESP.getFreeHeap() < 30000 ? 30 : 60);
     laeuft = s->start(trackerScan ? 3 : dauerLog ? 4 : 6, fertig, false);
     if (!laeuft) fehler = T("Suche fehlgeschlagen", "Scan failed");
   }
@@ -168,6 +168,7 @@ public:
     gatt.clear(); meldung = "";
     if (liste.empty()) { gatt.push_back(T("Keine Auswahl.", "Nothing selected.")); return; }
     const BtGeraet g = liste[wahl];
+    if (!sicherInit()) { gatt.push_back(T("Zu wenig RAM.", "Not enough RAM.")); return; }
 
     NimBLEClient *c = NimBLEDevice::createClient();
     c->setConnectTimeout(8);
@@ -316,7 +317,20 @@ public:
     wahl = gattOben = 0; meldung = "";
   }
 
+  bool aktiv() const { return an; }
+
+  // Nur das Funkteil abschalten, gefundene Geraete bleiben stehen (Zweitbildschirm).
+  void funkAus() {
+    if (!an) return;
+    NimBLEDevice::getScan()->stop();
+    NimBLEDevice::getAdvertising()->stop();
+    NimBLEDevice::deinit(true);
+    an = laeuft = beaconAn = tasteAn = tasteVerbunden = false;
+    server = nullptr; hid = nullptr; eingabe = nullptr; maus = nullptr; medien = nullptr;
+  }
+
 private:
+  static const uint32_t RAM_GUT = 90000, RAM_MIN = 80000;   // init() stuerzt ohne genug RAM ab
   bool an = false;
   NimBLEServer *server = nullptr;
   NimBLEHIDDevice *hid = nullptr;
@@ -328,8 +342,13 @@ private:
 
   bool sicherInit() {
     if (an) return true;
-    if (ESP.getFreeHeap() < 90000) return false;
+    funkFrei(true);                   // Zweitbildschirm macht Pause, sein RAM wird hier gebraucht
+    // Das WLAN gibt seinen Speicher erst nach und nach zurueck: kurz warten statt gleich abbrechen.
+    for (int i = 0; i < 60 && ESP.getFreeHeap() < RAM_GUT; i++) delay(10);
+    const uint32_t vorher = ESP.getFreeHeap();
+    if (vorher < RAM_MIN) { Serial.printf("[BT] zu wenig RAM: %u\n", (unsigned)vorher); return false; }
     NimBLEDevice::init("Cardputer-ADV");
+    Serial.printf("[BT] an, RAM frei vorher %u, jetzt %u\n", (unsigned)vorher, (unsigned)ESP.getFreeHeap());
     an = true;
     return true;
   }

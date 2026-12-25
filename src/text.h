@@ -17,10 +17,14 @@ static const Schrift SCHRIFT_KLEIN  = { &fonts::DejaVu12, 9, 7, 2 };
 static const Schrift SCHRIFT_MITTEL = { &fonts::DejaVu18, 13, 10, 2 };
 static const Schrift SCHRIFT_GROSS  = { &fonts::DejaVu24, 18, 13, 3 };
 
+// Liest gezeichnete Texte mit (Zweitbildschirm, siehe mitschnitt.h); sonst leer.
+inline void (*textMitleser)(M5Canvas &c, const char *t, int x, int y, uint16_t farbe) = nullptr;
+
 // Zeichnet den Text (oder misst ihn nur) und gibt seine Breite zurueck.
 // y ist die Grundlinie, auf der die Buchstaben stehen.
 inline int textAusgabe(M5Canvas &c, const Schrift &s, const char *t,
                        int x, int y, uint16_t farbe, bool zeichnen) {
+  if (zeichnen && textMitleser) textMitleser(c, t, x, y, farbe);
   c.setFont(s.font);
   c.setTextSize(1);
   c.setTextDatum(textdatum_t::baseline_left);

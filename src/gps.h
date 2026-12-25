@@ -4,6 +4,7 @@
 //  Laeuft nur, solange die GPS-Seite offen ist.
 // =====================================================================
 #pragma once
+#include "funkwechsel.h"
 #include <Arduino.h>
 #include <TinyGPSPlus.h>
 #include <sys/time.h>
@@ -20,19 +21,19 @@ public:
     Serial1.setRxBufferSize(2048);                       // 4 Satellitensysteme = viel Text je Sekunde
     Serial1.begin(115200, SERIAL_8N1, 15, -1);           // GPS im LoRa-Cap (G15)
     grovePin = 1; groveGesehen = false; groveAb = millis();
-    groveStart();                                        // externe Grove-GPS-Unit (AT6668)
+    if (!groveBelegt) groveStart();                      // externe Grove-GPS-Unit (AT6668)
     startAb = millis();
     uhrGestellt = false;
   }
-  void beenden() { Serial1.end(); Serial2.end(); }
+  void beenden() { Serial1.end(); if (!groveBelegt) Serial2.end(); }
 
   void takt() {
     // Jede Leitung sammelt ganze Zeilen fuer sich. Sonst vermischen sich die
     // Zeichen beider Empfaenger (oder Stoerungen am offenen Grove-Pin).
     while (Serial1.available()) zeichen(cap, Serial1.read());
-    while (Serial2.available()) if (zeichen(grove, Serial2.read())) groveGesehen = true;
+    if (!groveBelegt) while (Serial2.available()) if (zeichen(grove, Serial2.read())) groveGesehen = true;
     // Grove-Empfangspin automatisch finden: G1 probieren, sonst auf G2 wechseln.
-    if (!groveGesehen && millis() - groveAb > 4000) {
+    if (!groveBelegt && !groveGesehen && millis() - groveAb > 4000) {
       grovePin = (grovePin == 1) ? 2 : 1;
       groveStart();
       groveAb = millis();
