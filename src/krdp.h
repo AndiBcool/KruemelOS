@@ -50,14 +50,31 @@ enum {
     KP_PAUSE       = 0x1B,   // Cardputer braucht das Funkteil gleich selbst; ein Byte Grund
     KP_MENUE       = 0x1C,   // Aussehen des Hauptmenüs, die Namen kommen als Liste
     KP_FIGUR       = 0x1D,   // Krümel im Hauptmenü: was er gerade tut; laufen lässt ihn das Display selbst
+    KP_TIPP        = 0x1E,   // Display -> Cardputer: Bedienung mit dem Finger, bis zur Antwort wiederholt
+    KP_TIPPOK      = 0x1F,   // Cardputer -> Display: Antwort darauf
+    KP_MUSIK       = 0x20,   // Musikplayer; die Titel kommen als normale Liste
 };
+
+// Das Display schickt nur, was angetippt wurde. Ob und wie es ausgeführt wird, entscheidet der Cardputer.
+enum { KT_ZURUECK, KT_OEFFNEN, KT_WAEHLEN, KT_HOCH, KT_RUNTER, KT_MUSIK };
+typedef struct __attribute__((packed)) {
+    uint16_t nr;              // laufende Nummer: gleiche Nummer = Wiederholung, nicht noch einmal ausführen
+    uint8_t  art;             // KT_...
+    uint8_t  stand, zeile;    // OEFFNEN/WAEHLEN: Liste (k_liste_t.stand) und Zeile darin; MUSIK: Taste MT_...
+    uint16_t pruef;           // k_pruef() vom Text der Zeile: trifft nie eine inzwischen andere Zeile
+} k_tipp_t;
+enum { KTE_OK, KTE_ALT, KTE_HIER, KTE_NEIN };   // ALT: Liste ist anders; HIER: am Cardputer bestätigen; NEIN: geht hier nicht
+typedef struct __attribute__((packed)) { uint16_t nr; uint8_t ergebnis; } k_tippok_t;
+static inline uint16_t k_pruef(const char *s) { uint16_t h = 0x5A17; while (*s) h = (uint16_t)(h * 31 + (uint8_t)*s++); return h; }
+#define KZ_TIPPBAR 0x80       // in k_zeile_t.art: diese Zeile lässt sich antippen
+enum { KL_UHR = 1, KL_TIPPEN = 2 };             // k_lebt_t.merker
 
 // Welche Seite der Cardputer gerade zeigt / welche das Display haben möchte
 enum { KS_LISTE = 0, KS_KRUEMEL = 1, KS_GPS = 2, KS_CHAT = 3, KS_PEGEL = 4, KS_ANZAHL = 5 };
 
 typedef struct __attribute__((packed)) {      // Cardputer -> Display
     int8_t   akku;            // Prozent, -1 = unbekannt
-    uint8_t  merker;          // Bit 0: Uhr gestellt
+    uint8_t  merker;          // KL_... Uhr gestellt, Bedienung per Display möglich
     uint8_t  sprache;         // 0 Deutsch, 1 Englisch
     uint8_t  seite;           // KS_...
     uint32_t ortszeit;        // Sekunden seit 1970, schon in Ortszeit
@@ -129,6 +146,7 @@ typedef struct __attribute__((packed)) {
     char     text[100];
 } k_zeile_t;
 #define K_ZEILEN_MAX 64
+#define K_AUSSCHNITT 32       // so viele Zeilen schickt der Cardputer höchstens, bei mehr rund um die Auswahl
 
 typedef struct __attribute__((packed)) { char titel[40]; char fuss[100]; } k_hinweis_t;
 
@@ -156,6 +174,21 @@ typedef struct __attribute__((packed)) {
     char     spruch[64];       // Sprechblase, leer = keine; darf kürzer gesendet werden
 } k_figur_t;
 
+// Musikplayer. Gilt, solange stand zur aktuellen Liste passt. Die Zeit zählt das Display selbst
+// weiter, deshalb kommt nur dann etwas, wenn sich etwas geändert hat.
+enum { MZ_STOP, MZ_SPIELT, MZ_PAUSE, MZ_FEHLER };
+enum { MT_VORIGER, MT_SPIELEN, MT_STOP, MT_NAECHSTER, MT_LEISER, MT_LAUTER, MT_ANZAHL };
+#define K_LAUT_MAX 12
+typedef struct __attribute__((packed)) {
+    uint8_t  stand;            // gehört zu dieser Liste (k_liste_t.stand)
+    uint8_t  zustand;          // MZ_...
+    uint8_t  laut;             // 0..K_LAUT_MAX
+    uint8_t  zeile;            // Zeile des geladenen Titels, 255 = nicht im Ausschnitt
+    uint32_t pos_ms;
+    uint32_t dauer_ms;         // 0 = unbekannt
+    char     titel[100];       // darf kürzer gesendet werden
+} k_musik_t;
+
 enum { KB_KEINE, KB_BALKEN, KB_PEGEL, KB_WAAGE, KB_PFEIL, KB_KANAELE, KB_ANALYSE };
 #define K_GRAFIK_MAX 200
 #define K_SPEKTRUM   63        // ANALYSE: zuerst die Balken, dahinter die Wellenform
@@ -173,6 +206,8 @@ enum { KW_FUNK, KW_BLUETOOTH, KW_RAM, KW_AUS, KW_SPAREN };   // Grund einer Paus
 // KW_SPAREN: Funk schläft, die Verbindung bleibt gültig. Mindestens alle KRDP_SCHLAF_MS
 // meldet sich der Cardputer kurz; das Display wartet so lange auf dem Kanal.
 #define KRDP_SCHLAF_MS 30000
+// In den ersten Minuten nach der letzten Bedienung öfter, damit Antippen schnell ankommt.
+#define KRDP_NICKERCHEN_MS 4000
 
 #define K_PEGEL_MAX 56
 typedef struct __attribute__((packed)) {

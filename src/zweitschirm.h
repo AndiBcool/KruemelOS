@@ -36,7 +36,7 @@ public:
   // WLAN + eigene Tabellen brauchen rund 50 KB, danach soll noch Luft fuer die anderen Teile bleiben.
   static const uint32_t RAM_MIN = 72000;     // so viel muss vor dem Einschalten des WLANs frei sein
   static const uint32_t RAM_NOT = 14000;     // darunter schaltet sich der Zweitbildschirm von selbst ab
-  static const int      ZEILEN  = 32;        // laengere Listen: Ausschnitt um die Auswahl
+  static const int      ZEILEN  = K_AUSSCHNITT;      // laengere Listen: Ausschnitt um die Auswahl
   static const int      CHAT_N  = 20;
 
   bool     an = false;                       // vom Nutzer eingeschaltet
@@ -78,6 +78,7 @@ public:
     memset(s, 0, sizeof s);
     koppelAb = gefundenAb = belegtAb = 0; koppelWunsch = displayNeu = ramFehlt = false;
     warVerbunden = false; wunsch = 255; pn = 0;
+    tippDa = tippFertig = tippOkNeu = false;
     versuchAb = millis() - 1000;
     ohneAb = aktivAb = millis(); zyklus = 0;
     an = true;
@@ -142,6 +143,28 @@ public:
     }
   }
 
+  // Andere Teile gehen vor: Speicher abgeben, das Display erfaehrt den Grund. Neuer Versuch nach
+  // 10 s, sobald genug frei ist. false = der Funk hatte nichts belegt.
+  bool ramAbgeben() {
+    if (kabel || (!laeuft && !schlaeft)) return false;
+    if (schlaeft) starten(false);                                        // sonst hoert das Display es nicht
+    ramPause();
+    return true;
+  }
+
+  // ---------- Bedienung vom Display (Antippen) ----------
+  // true: ein neuer Befehl liegt vor. Danach genau einmal tippAntwort() aufrufen.
+  bool tippHolen(k_tipp_t &t) {
+    if (!tippDa) return false;
+    tippDa = false; t = tipp;
+    return true;
+  }
+  void tippAntwort(uint8_t ergebnis) {
+    tippErg = ergebnis; tippFertig = tippOkNeu = true;
+    if (ergebnis != KTE_OK && w) w->listeNeu = true;                     // Auswahl am Display wieder richtigstellen
+  }
+  uint8_t listenStand() const { return w ? w->liste.stand : 0; }
+
   // Im Hauptablauf aufrufen. frei = kein anderer Teil braucht gerade das Funkteil.
   // Rueckgabe true: neu zeichnen (Zustand geaendert oder frisch verbunden).
   bool takt(bool frei, bool wlanVerbunden) {
@@ -152,7 +175,7 @@ public:
     else if (!laeuft && (int32_t)(millis() - versuchAb) >= 1000) starten(wlanVerbunden);
     if (laeuft && ESP.getFreeHeap() < RAM_NOT) {           // andere Teile gehen vor
       Serial.printf("[ZWEIT] RAM knapp (%u), Pause\n", (unsigned)ESP.getFreeHeap());
-      pauseMelden(KW_RAM); stoppen(true); ramFehlt = true; versuchAb = millis() + 9000;
+      ramPause();
     }
     if (laeuft) {
       if (kabel) kabelTakt(); else empfangen();
@@ -175,7 +198,7 @@ public:
   // ---------- Werte (vom Hauptprogramm) ----------
   void akkuZeit(int akku, bool uhr, uint32_t ortszeit, bool englisch) {
     if (!w) return;
-    w->lebt = { (int8_t)akku, (uint8_t)uhr, (uint8_t)englisch, seite, ortszeit };
+    w->lebt = { (int8_t)akku, (uint8_t)((uhr ? KL_UHR : 0) | KL_TIPPEN), (uint8_t)englisch, seite, ortszeit };
   }
   // spruchNr aendert sich mit jedem neuen Spruch
   void kruemel(int level, int exp, int satt, int laune, bool schlaeft, const char *spruch, uint32_t spruchNr) {
@@ -211,6 +234,19 @@ public:
     if (!memcmp(&m, &w->menue, sizeof m)) return;
     if (m.stand != w->menue.stand) w->figurNeu = true;
     w->menue = m; w->menueNeu = true; listeAktiv();
+  }
+  // Musikplayer zur Titelliste (nach listeBeginn). Die Zeit laeuft am Display von selbst weiter,
+  // gesendet wird nur bei Aenderungen - so kann der Funk waehrend der Musik schlafen.
+  void musik(k_musik_t &m) {
+    if (!w) return;
+    m.stand = w->liste.stand;
+    const k_musik_t &a = w->musik;
+    const uint32_t soll = musikPos();
+    const auto fern = [](uint32_t x, uint32_t y, uint32_t max) { return (x > y ? x - y : y - x) > max; };
+    if (m.stand != a.stand || m.zustand != a.zustand || m.laut != a.laut || m.zeile != a.zeile || strcmp(m.titel, a.titel)
+        || fern(m.pos_ms, soll, 1500) || !m.dauer_ms != !a.dauer_ms || fern(m.dauer_ms, a.dauer_ms, 2000 + a.dauer_ms / 25)) {
+      w->musik = m; musikStand = millis(); w->musikNeu = true; listeAktiv();
+    }
   }
   // Kruemel im Hauptmenue. Gesendet wird nur, wenn er etwas Neues tut (dafuer wacht der Funk
   // auch kurz auf), waehrend des Laufens ausserdem jede Sekunde sein Ort.
@@ -305,6 +341,7 @@ private:
     k_grafik_t   grafik;    bool grafikNeu;
     k_menue_t    menue;     bool menueNeu;
     k_figur_t    figur;     bool figurNeu;
+    k_musik_t    musik;     bool musikNeu;
     k_liste_t    liste;     bool listeNeu;
     Zeile        zeile[ZEILEN];
     bool         zeileNeu[ZEILEN];
@@ -315,8 +352,13 @@ private:
   krdp_t   k = {};
   Werte   *w = nullptr;
   bool     schlaeft = false, geweckt = false, kurzWach = false, gehoert = false, leer = false, figurWeck = false;
+  uint32_t musikStand = 0;
+  uint32_t musikPos() const { return w->musik.pos_ms + (w->musik.zustand == MZ_SPIELT ? millis() - musikStand : 0); }
   uint32_t figurAb = 0, figurStand = 0, aktivAb = 0, ohneAb = 0, wachAb = 0, schlafAb = 0;
   uint8_t  zyklus = 0;
+  k_tipp_t tipp = {};                        // letzter Befehl vom Display
+  bool     tippDa = false, tippFertig = false, tippOkNeu = false;
+  uint8_t  tippErg = 0;
   bool     laeuft = false, wlanVonUns = false, ramFehlt = false, warVerbunden = false;
   bool     koppelWunsch = false, peerDa = false, neuVorher = false;
   Lage     lageVorher = AUS;
@@ -345,8 +387,10 @@ private:
   }
   static void cbGesendet(const uint8_t *, esp_now_send_status_t s) { cbStand = s == ESP_NOW_SEND_SUCCESS ? CB_OK : CB_FEHLER; }
 
+  void ramPause() { pauseMelden(KW_RAM); stoppen(true); ramFehlt = true; versuchAb = millis() + 9000; }
+
   // --- Stromsparen ---
-  // Verbunden, aber nichts Neues: WLAN aus, alle KRDP_SCHLAF_MS kurz melden. Das Display weiss
+  // Verbunden, aber nichts Neues: WLAN aus, anfangs alle KRDP_NICKERCHEN_MS, spaeter alle KRDP_SCHLAF_MS kurz melden. Das Display weiss
   // Bescheid und wartet. Ohne Display: nach einer Minute nur noch ab und zu kurz suchen.
   void listeAktiv() { if (gezeigt() == KS_LISTE) aktivitaet(); }
   bool schlafReif() const {
@@ -360,7 +404,7 @@ private:
   bool weckGrund() const {
     const uint32_t t = millis();
     if (wach) return true;
-    if (k.verbunden) return geweckt || (figurWeck && gezeigt() == KS_LISTE) || t - schlafAb >= KRDP_SCHLAF_MS;
+    if (k.verbunden) return geweckt || (figurWeck && gezeigt() == KS_LISTE) || t - schlafAb >= (t - aktivAb < 600000 ? KRDP_NICKERCHEN_MS : KRDP_SCHLAF_MS);
     return k.gekoppelt && t - schlafAb >= (t - ohneAb >= 600000 ? 30000 : 12000);
   }
   void schlafen() {
@@ -411,8 +455,18 @@ private:
         k.verbunden = true;
         wunschSetzen(kab.nutz[0]);
       }
+      else if (kab.typ == KP_TIPP && k.verbunden) tippEmpfangen(kab.nutz, kab.n);
     }
   }
+  void tippEmpfangen(const uint8_t *d, int n) {
+    k_tipp_t t;
+    if (n < (int)sizeof t) return;
+    memcpy(&t, d, sizeof t);
+    aktivitaet(); kurzWach = false;
+    if (tippGesehen && t.nr == tipp.nr) { if (tippFertig) tippOkNeu = true; return; }    // Wiederholung: nur noch einmal antworten
+    tipp = t; tippGesehen = tippDa = true; tippFertig = tippOkNeu = false;
+  }
+  bool     tippGesehen = false;
   int packen(uint8_t typ, const void *d, int n, uint8_t *aus) {
     return kabel ? kabel_packen(typ, ++kabNr, d, n, aus) : krdp_packen(&k, typ, d, n, aus);
   }
@@ -507,6 +561,7 @@ private:
           gehoertAb = millis(); gehoert = true;
           displayNeu = false;
           if (k.nutz_typ == KP_LEBT && k.nutz_n >= 1) wunschSetzen(k.nutz[0]);
+          else if (k.nutz_typ == KP_TIPP) tippEmpfangen(k.nutz, k.nutz_n);
           break;
         default: break;
       }
@@ -523,7 +578,7 @@ private:
     pn = 0; lebtAb = millis() - 10000; seiteGesendet = 255;
     gpsAb = pegelAb = millis() - 1000;
     satsAb = millis() - 1000;
-    w->hinweisNeu = w->grafikNeu = w->menueNeu = w->figurNeu = true;
+    w->hinweisNeu = w->grafikNeu = w->menueNeu = w->figurNeu = w->musikNeu = true;
     w->kruemelNeu = w->chatLeeren = w->chatkopfNeu = true;
     for (ChatPlatz &c : w->chat) c.offen = c.nr != 0;
     w->listeNeu = true;
@@ -553,6 +608,11 @@ private:
   int naechstes(uint8_t *roh, uint8_t &typ) {
     const uint32_t jetzt = millis();
     const uint8_t s = gezeigt();
+    if (tippOkNeu) {
+      tippOkNeu = false; typ = KP_TIPPOK;
+      const k_tippok_t a = { tipp.nr, tippErg };
+      memcpy(roh, &a, sizeof a); return sizeof a;
+    }
     if (jetzt - lebtAb >= 1500 || seite != seiteGesendet) {
       lebtAb = jetzt; seiteGesendet = seite; w->lebt.seite = seite;
       typ = KP_LEBT; memcpy(roh, &w->lebt, sizeof w->lebt); return sizeof w->lebt;
@@ -562,12 +622,18 @@ private:
     }
     if (s == KS_LISTE) {
       if (jetzt - listeAb >= 10000 && !kurzWach) {                                    // selten alles auffrischen
-        listeAb = jetzt; w->listeNeu = w->grafikNeu = w->menueNeu = true;
+        listeAb = jetzt; w->listeNeu = w->grafikNeu = w->menueNeu = w->musikNeu = true;
         for (int i = 0; i < w->liste.anzahl; i++) w->zeileNeu[i] = true;
       }
       const bool istMenue = w->liste.stand && w->menue.stand == w->liste.stand;
       if (w->menueNeu && istMenue) {                                     // vor der Liste: dann stimmt gleich das erste Bild
         w->menueNeu = false; typ = KP_MENUE; memcpy(roh, &w->menue, sizeof w->menue); return sizeof w->menue;
+      }
+      if (w->musikNeu && w->liste.stand && w->musik.stand == w->liste.stand) {
+        w->musikNeu = false; typ = KP_MUSIK;
+        k_musik_t m = w->musik;
+        m.pos_ms = musikPos();
+        return kurz(roh, &m, offsetof(k_musik_t, titel), m.titel);
       }
       if (w->listeNeu && w->liste.stand) {
         w->listeNeu = false; typ = KP_LISTE;

@@ -122,14 +122,6 @@ public:
     streifen->setColorDepth(16);
     breite = d.width();
     bereit = streifen->createSprite(d.width(), STREIFEN_H) != nullptr;
-    // Lauf-Band fuer den Gag/Boten gleich beim Start fest anlegen: spaeter (LoRa,
-    // WLAN, MP3 ...) ist der Speicher oft zerstueckelt und es klappt nicht mehr.
-    gagCanvas = new M5Canvas(&d);
-    gagCanvas->setColorDepth(16);
-    if (!gagCanvas->createSprite(d.width(), KRUEMEL_ANIM[KA_LAUFEN].h)) {
-      Serial.println("[BUDDY] Lauf-Band: zu wenig RAM");
-      delete gagCanvas; gagCanvas = nullptr;
-    }
     satt  = constrain(p.getInt("b_satt", 70), 0, 100);
     laune = constrain(p.getInt("b_laune", 70), 0, 100);
     xp    = p.getUInt("b_xp", 0);
@@ -592,52 +584,18 @@ public:
   int     laufHoehe()  const { return KRUEMEL_ANIM[KA_LAUFEN].h; }
   uint8_t laufBilder() const { return KRUEMEL_ANIM[KA_LAUFEN].bilder; }
 
-  // Blendet EIN Lauf-Frame flackerfrei als Overlay ein. Trick gegen das
-  // Durchblitzen: der grosse Kruemel wird in ein volle-Breite-Band (16 Bit,
-  // volle Farben) gemalt, DAS SCHON den Seitenhintergrund enthaelt. Danach
-  // wird jede Bildschirmregion nur EINMAL beschrieben - oben die Seite (mit
-  // Clip-Rechteck), unten das fertige Band. So kommt die Schrift nicht mehr
-  // kurz durch. x darf links/rechts rausragen (wird pixelweise geklippt).
+  // Blendet EIN Lauf-Frame flackerfrei als Overlay ein: in Streifen wie menuEinblenden(),
+  // jede Bildschirmregion wird nur EINMAL beschrieben. Ein eigenes Band dafuer kostete
+  // dauerhaft 44 KB RAM - die fehlten Musik und Zweitbildschirm zusammen.
   void laufEinblenden(M5Canvas &hintergrund, M5GFX &disp, int x, uint8_t frame) {
     const KruemelAnim &a = KRUEMEL_ANIM[KA_LAUFEN];
-    const int W = hintergrund.width(), Hh = hintergrund.height();
-    const int bh = a.h, oben = Hh - bh;
-    if (frame >= a.bilder || oben < 0) { hintergrund.pushSprite(0, 0); return; }
-    if (!gagCanvas) {
-      gagCanvas = new M5Canvas(&disp);
-      gagCanvas->setColorDepth(16);
-      if (!gagCanvas->createSprite(W, bh)) {   // notfalls ohne Gag, aber ohne Absturz
-        Serial.printf("[BUDDY] Lauf-Band fehlt, freier Block %u\n", (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
-        delete gagCanvas; gagCanvas = nullptr; hintergrund.pushSprite(0, 0); return;
-      }
+    if (!bereit || frame >= a.bilder) { hintergrund.pushSprite(0, 0); return; }
+    M5Canvas &c = *streifen;
+    for (int y0 = 0; y0 < HOEHE; y0 += STREIFEN_H) {
+      hintergrund.pushSprite(&c, 0, -y0);
+      figurMalen(c, KA_LAUFEN, frame, x, HOEHE - a.h, y0);
+      c.pushSprite(&disp, 0, y0);
     }
-    // 1) Seitenhintergrund (unteres Band) in den Band-Canvas kopieren.
-    hintergrund.pushSprite(gagCanvas, 0, -oben);
-    // 2) Kruemel-Frame bei x hineinmalen (pixelweise geklippt auf 0..W).
-    const uint8_t *d = KRUEMEL_DATEN + KRUEMEL_START[a.erstes + frame];
-    uint8_t *ziel = (uint8_t *)gagCanvas->getBuffer();
-    for (int y = 0; y < bh; y++) {
-      int sx = x;
-      for (int n = *d++; n > 0; n--) {
-        sx += d[0];
-        const int l = d[1];
-        d += 2;
-        for (int i = 0; i < l; i++) {
-          const int px = sx + i;
-          if (px >= 0 && px < W) {
-            ziel[(y * W + px) * 2]     = d[i * 2];
-            ziel[(y * W + px) * 2 + 1] = d[i * 2 + 1];
-          }
-        }
-        d += l * 2;
-        sx += l;
-      }
-    }
-    // 3) Jede Region genau einmal aufs Display: oben die Seite, unten das Band.
-    disp.setClipRect(0, 0, W, oben);
-    hintergrund.pushSprite(&disp, 0, 0);
-    disp.clearClipRect();
-    gagCanvas->pushSprite(&disp, 0, oben);
   }
 
   // --- Hauptmenue-Modus: Kruemel als Overlay direkt ins Menue-Bild zeichnen ---
@@ -908,7 +866,6 @@ private:
 
   static const int STREIFEN_H = 27, HOEHE = 135;   // 5 Streifen
   M5Canvas *streifen = nullptr;
-  M5Canvas *gagCanvas = nullptr;                   // Band-Puffer fuer den grossen Lauf-Kruemel
   Preferences *sp = nullptr;
   bool bereit = false, neu = true, offen = false, gestreichelt = false;
   int satt = 70, laune = 70, runden = 0;
@@ -1231,9 +1188,10 @@ private:
   // Kopiert die Pixel des aktuellen Bildes direkt in den Streifen.
   // spiegel=true: horizontal gespiegelt (fuer die Gegenrichtung beim Laufen,
   // damit KEIN zweites Sprite noetig ist - Pixel je Zeile rueckwaerts gesetzt).
-  void kruemel(M5Canvas &c, int x0, int oben, int y0, bool spiegel = false) {
-    const KruemelAnim &a = KRUEMEL_ANIM[anim];
-    const uint8_t *d = KRUEMEL_DATEN + KRUEMEL_START[a.erstes + bild];
+  void kruemel(M5Canvas &c, int x0, int oben, int y0, bool spiegel = false) { figurMalen(c, anim, bild, x0, oben, y0, spiegel); }
+  static void figurMalen(M5Canvas &c, uint8_t art, uint8_t nr, int x0, int oben, int y0, bool spiegel = false) {
+    const KruemelAnim &a = KRUEMEL_ANIM[art];
+    const uint8_t *d = KRUEMEL_DATEN + KRUEMEL_START[a.erstes + nr];
     uint8_t *ziel = (uint8_t *)c.getBuffer();
     const int W = c.width();
     for (int y = 0; y < a.h; y++) {

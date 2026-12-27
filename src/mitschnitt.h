@@ -18,10 +18,16 @@ public:
   bool nachholen = false;                    // eine Zeichnung wurde uebersprungen
   uint32_t zuletzt = 0;
 
+  // Zuletzt gezeichnetes Menue, auch wenn es nicht mitgelesen wurde (fuer das Antippen am Display).
+  int  menueN = 0, menueWahl = -1;           // menueN 0 = die Seite hat kein Menue
+  int  ausschnittAb = 0;                     // erste Zeile, die das Display hat
+  uint16_t menuePruef = 0;                   // k_pruef() vom Text der gewaehlten Zeile
+
   // Vor dem Zeichnen der Seite.
   void beginn(ZweitSchirm &ziel, M5Canvas *bild, int kopf, int hoehe, uint16_t wahlFarbe, bool jetzt) {
     selbst = this;
     z = &ziel; c = bild; kopfH = kopf; H = hoehe; gewaehlt = wahlFarbe;
+    menueN = 0; menueWahl = -1;
     n = 0; hatListe = nurGrafik = false; titel_[0] = fuss[0] = 0;
     laeuft = jetzt && millis() - zuletzt >= TAKT;
     if (jetzt && !laeuft) nachholen = true;
@@ -47,6 +53,11 @@ public:
 
   // Ein Menue uebergibt seine Zeilen. Mehr als ZEILEN: Ausschnitt um die Auswahl.
   void liste(int anzahl, int wahl, const char *(*name)(int), String (*wert)(int), int (*status)(int)) {
+    if (selbst && z && wahl >= 0 && wahl < anzahl) {
+      char t[sizeof(k_zeile_t::text)];
+      ZweitSchirm::kopie(t, sizeof t, name(wahl));
+      menueN = anzahl; menueWahl = wahl; menuePruef = k_pruef(t);
+    }
     if (!aktiv()) return;
     hatListe = true;
     int ab = 0;
@@ -58,11 +69,12 @@ public:
       ZweitSchirm::kopie(titel_, sizeof titel_, t);
     }
     z->listeBeginn(titel_);
+    ausschnittAb = ab;
     listeN = min(anzahl, ZweitSchirm::ZEILEN + 0); listeWahl = wahl - ab;
     for (int i = 0; i < listeN; i++) {
       const String v = wert ? wert(ab + i) : String();
       const int st = status ? status(ab + i) : (v == "An" || v == "On") ? 1 : (v == "Aus" || v == "Off") ? 0 : -1;
-      z->zeile(i, st == 1 ? 1 : st == 0 ? 2 : 0, v.c_str(), name(ab + i));
+      z->zeile(i, (st == 1 ? 1 : st == 0 ? 2 : 0) | (wahl >= 0 ? KZ_TIPPBAR : 0), v.c_str(), name(ab + i));
     }
   }
 

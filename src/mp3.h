@@ -117,6 +117,14 @@ public:
   int kanaele = 0, hz = 0;
   const char *grund = "";              // letzter Fehlergrund (nur fuers Protokoll)
   uint32_t sdUs = 0;                   // Zeit in SD-Zugriffen (Messung)
+  uint64_t framesGesamt = 0;           // WAV/FLAC: Laenge laut Kopf, 0 = unbekannt
+
+  // Laenge des Titels in ms, 0 = (noch) unbekannt. MP3: aus dem bisherigen Verbrauch hochgerechnet.
+  uint32_t dauerMs(uint32_t posMs) const {
+    if (art != A_MP3) return hz > 0 ? (uint32_t)(framesGesamt * 1000 / hz) : 0;
+    const uint32_t weg = gelesen - einFuell;
+    return posMs < 3000 || !weg ? 0 : (uint32_t)((uint64_t)musikBytes * posMs / weg);
+  }
 
   bool oeffnen(const String &pfad) {
     schliessen();
@@ -129,12 +137,12 @@ public:
       art = A_WAV;
       wav = (drwav *)malloc(sizeof(drwav));
       if (!wav || !drwav_init(wav, lesen, suchenWav, woWav, this, nullptr)) { grund = "WAV-Kopf/RAM"; free(wav); wav = nullptr; schliessen(); return false; }
-      kanaele = wav->channels; hz = wav->sampleRate;
+      kanaele = wav->channels; hz = wav->sampleRate; framesGesamt = wav->totalPCMFrameCount;
     } else if (klein.endsWith(".flac")) {
       art = A_FLAC;
       flac = drflac_open(lesen, suchenFlac, woFlac, this, nullptr);
       if (!flac) { grund = "FLAC-Kopf/RAM"; schliessen(); return false; }
-      kanaele = flac->channels; hz = flac->sampleRate;
+      kanaele = flac->channels; hz = flac->sampleRate; framesGesamt = flac->totalPCMFrameCount;
     } else {
       art = A_MP3;
       id3Ueberspringen();
@@ -142,7 +150,7 @@ public:
       if (!ein) ein = (uint8_t *)malloc(EIN_GROESSE);
       if (!mp3 || !ein) { grund = "kein RAM (mp3)"; schliessen(); return false; }
       mp3dec_init(mp3);
-      einFuell = 0; dateiEnde = false;
+      einFuell = 0; dateiEnde = false; gelesen = 0;
       kanaele = 0; hz = 0;             // kommt mit dem ersten Frame
     }
     if (art != A_MP3 && (kanaele < 1 || kanaele > 2)) { grund = "Kanaele"; schliessen(); return false; }
@@ -159,7 +167,7 @@ public:
         const uint32_t t0 = micros();
         sdNimm(); const int n = datei.read(ein + einFuell, EIN_GROESSE - einFuell); sdGib();
         sdUs += micros() - t0;
-        if (n <= 0) dateiEnde = true; else einFuell += n;
+        if (n <= 0) dateiEnde = true; else { einFuell += n; gelesen += n; }
       }
       if (einFuell == 0) return 0;
       mp3dec_frame_info_t info;
@@ -181,13 +189,16 @@ public:
     free(ein); ein = nullptr;
   }
 
+  // Alles abgeben (nach Stopp): der Zweitbildschirm braucht den Platz.
+  void freigeben() { mp3Freigeben(); free(pcm); pcm = nullptr; }
+
   void schliessen() {
     if (wav)  { drwav_uninit(wav); free(wav); wav = nullptr; }
     if (flac) { drflac_close(flac); flac = nullptr; }
-    // pcm/mp3/ein bleiben reserviert: so wird der Speicher nicht zerstueckelt
+    // pcm/mp3/ein bleiben bis zum Stopp reserviert: so wird der Speicher nicht zerstueckelt
     // und der naechste Titel findet sicher wieder Platz.
     if (datei) { sdNimm(); datei.close(); sdGib(); }
-    art = A_KEIN; kanaele = hz = 0;
+    art = A_KEIN; kanaele = hz = 0; framesGesamt = 0;
   }
 
 private:
@@ -197,6 +208,7 @@ private:
   mp3dec_t *mp3 = nullptr;
   uint8_t *ein = nullptr;
   int einFuell = 0;
+  uint32_t gelesen = 0, musikBytes = 0;   // MP3: bisher gelesen / insgesamt ab dem ersten Ton
   bool dateiEnde = false;
   drwav *wav = nullptr;
   drflac *flac = nullptr;
@@ -210,8 +222,10 @@ private:
       const uint32_t sz = ((uint32_t)(h[6] & 0x7F) << 21) | ((h[7] & 0x7F) << 14) |
                           ((h[8] & 0x7F) << 7) | (h[9] & 0x7F);
       datei.seek(10 + sz);
+      musikBytes = datei.size() > 10 + sz ? datei.size() - 10 - sz : 0;
     } else {
       datei.seek(0);
+      musikBytes = datei.size();
     }
     sdGib();
   }
@@ -255,7 +269,9 @@ public:
   volatile bool belegt = false;        // ein Titel ist geladen (spielt oder pausiert)
   volatile bool pause = false;
   volatile uint32_t posMs = 0;         // abgespielte Zeit des aktuellen Titels (ms)
+  volatile uint32_t dauerMs = 0;       // Laenge des Titels (MP3: geschaetzt), 0 = unbekannt
   volatile bool nichtSpielbar = false; // letzter Titel liess sich nicht abspielen
+  volatile bool ramKnapp = false;      // ... weil Speicher fehlte (das Hauptprogramm schafft Platz)
 
   // Liste aus /Musik einlesen (SD muss eingehaengt sein).
   void einlesen() {
@@ -329,13 +345,13 @@ private:
           if (!aus->begin(titelDaten.hz)) {     // kein Speicher fuer den Ausgabepuffer
             Serial.printf("[MP3] FEHLER: kein RAM fuer I2S, frei %u, groesster DMA-Block %u\n",
                           (unsigned)ESP.getFreeHeap(), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_DMA));
-            stopIntern(); nichtSpielbar = true;
+            stopIntern(); nichtSpielbar = ramKnapp = true;
           } else {
             const uint32_t t1 = micros();
             aus->schreiben(titelDaten.pcm, n, titelDaten.kanaele, lautst * 16 / 6);
             i2sUs += micros() - t1;
             gespielt += n;
-            if (titelDaten.hz > 0) posMs = (uint32_t)(gespielt * 1000 / titelDaten.hz);
+            if (titelDaten.hz > 0) { posMs = (uint32_t)(gespielt * 1000 / titelDaten.hz); dauerMs = titelDaten.dauerMs(posMs); }
           }
         } else {                               // Titel zu Ende (oder defekt)
           Serial.printf("[MP3] ende, gespielt=%lu ms\n", (unsigned long)posMs);
@@ -357,7 +373,7 @@ private:
   }
 
   void stopIntern() {
-    titelDaten.schliessen(); offen = false;
+    titelDaten.schliessen(); titelDaten.freigeben(); offen = false;
     if (aus) { aus->stop(); delete aus; aus = nullptr; }
     belegt = false; pause = false;
     titel[0] = interpret[0] = album[0] = 0;
@@ -367,7 +383,7 @@ private:
     titelDaten.schliessen(); offen = false;
     if (index < 0 || index >= (int)dateien.size()) { belegt = false; return; }
     aktuell = index;
-    posMs = 0; gespielt = 0;
+    posMs = 0; gespielt = 0; dauerMs = 0;
     strncpy(titel, dateien[aktuell].c_str(), 63); titel[63] = 0;   // nur Dateiname, keine Tags
     const uint32_t t0 = millis();
     // FLAC braucht einen grossen zusammenhaengenden Block (~33 KB). Den belegt
@@ -384,6 +400,10 @@ private:
     Serial.printf("[MP3] laden %lu ms, frei %u, groesster Block %u, DMA-Block %u %s%s\n", (unsigned long)(millis() - t0),
                   (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap(),
                   (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_DMA), offen ? "" : "FEHLER: ", offen ? "" : titelDaten.grund);
+    if (!offen) {
+      const bool knapp = ESP.getMaxAllocHeap() < 40000 && strstr(titelDaten.grund, "RAM");
+      stopIntern(); nichtSpielbar = true; ramKnapp = knapp;
+    }
   }
 
   void weiter(int richtung) {

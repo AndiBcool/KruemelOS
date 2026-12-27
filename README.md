@@ -25,6 +25,23 @@
 | **SD-Karte** | Dateien ansehen, Datei-Transfer im Browser (WLAN oder eigener Hotspot), als USB-Stick am PC |
 | **Einstellungen** | Deutsch/Englisch, Helligkeit, große oder riesige Schrift, Farben, drei Menü-Stile, Ton, Firmware-Update von der SD-Karte |
 
+## Zweitbildschirm (optional)
+
+Ein ESP32-S3-Touchdisplay (LCDWiki ES3C35P) zeigt Menüs, GPS, Chat und Musik groß an und bedient den Cardputer per Finger.
+Die Firmware dafür liegt in [KruemelOS-Display](https://github.com/AndiBcool/KruemelOS-Display),
+eingeschaltet wird er am Cardputer unter „ESP-NOW“ > „Zweitbildschirm“.
+
+**Warum das Display manchmal „Pause“ zeigt:** Der Funk zum Display belegt rund 55 KB Arbeitsspeicher, und der Cardputer ADV
+hat keinen Zusatzspeicher (PSRAM). Außerdem teilen sich WLAN, ESP-NOW und Bluetooth ein Funkteil. Deshalb pausiert das Display bei
+
+- **Bluetooth** (braucht zum Starten mindestens 80 KB freien Speicher),
+- WLAN-Suche, Wardriving, Deauth-Wächter, eigenem Hotspot sowie ESP-NOW-Chat und -Scanner,
+- USB-Speicher am PC,
+- Musik, falls der Speicher nicht reicht (am ehesten bei FLAC).
+
+Danach verbindet es sich von selbst wieder. Über ein Kabel am Grove-Anschluss entfällt der Funk zum Display, es soll dann auch
+bei Bluetooth weiterlaufen. Der Kabelbetrieb ist eingebaut, aber am Gerät noch nicht getestet.
+
 ## So sieht es aus
 
 | | |

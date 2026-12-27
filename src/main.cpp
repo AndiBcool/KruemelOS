@@ -3815,6 +3815,7 @@ static String passend(const Schrift &s, const String &text, int breite) {
 // Oben unsere Statusleiste, darunter drei gerahmte Kaesten:
 // links die Titelliste (scrollende Namen), rechts oben Equalizer + Zeit,
 // rechts unten die Bedientasten grafisch. Zeichnet sich ~10x/s neu (loop()).
+static void zweitMusik();
 static void mp3Seite() {
   const Farben &f = farbe();
   const uint16_t PAN   = 0x0000;                 // schwarze Panels
@@ -3827,6 +3828,10 @@ static void mp3Seite() {
   char uhr[12] = ""; tm zt;
   if (uhrzeit(zt)) strftime(uhr, sizeof uhr, "%H:%M", &zt);
   rahmen(T("Musik", "Music"), uhr, "");
+  if (!mp3.dateien.empty()) {                              // Zweitbildschirm: Titelliste + Player
+    mit.liste(mp3.dateien.size(), mp3Wahl, [](int i) { return mp3.dateien[i].c_str(); }, nullptr, nullptr);
+    if (mit.listeDa()) zweitMusik();
+  }
 
   // === Linker Kasten: Titelliste ===
   // Breite der Titelliste ergibt sich aus dem Tastenkasten rechts: dessen
@@ -4457,6 +4462,26 @@ static void zweitMenue() {
   memcpy(m.farbe, fa, sizeof fa);
   for (int i = 0; i < MENUE_N; i++) m.symbol[i] = iconFuer(MENUE[i].ziel);
   zweit.menue(m);
+}
+static void zweitMusik() {
+  k_musik_t m = {};
+  const bool da = mp3.belegt;
+  m.zustand = !da ? (mp3.nichtSpielbar ? MZ_FEHLER : MZ_STOP) : mp3.pause ? MZ_PAUSE : MZ_SPIELT;
+  m.laut = mp3.lautst;
+  m.zeile = 255;
+  const int nr = da || mp3.nichtSpielbar ? mp3.aktuell : mp3Wahl;
+  if (da) {
+    m.pos_ms = mp3.posMs; m.dauer_ms = mp3.dauerMs;
+    const int z = nr - mit.ausschnittAb;
+    if (z >= 0 && z < ZweitSchirm::ZEILEN) m.zeile = z;
+  }
+  if (nr >= 0 && nr < (int)mp3.dateien.size()) {
+    String s = mp3.dateien[nr];
+    const int p = s.lastIndexOf('.');                      // ohne Endung
+    if (p > 0) s.remove(p);
+    ZweitSchirm::kopie(m.titel, sizeof m.titel, s.c_str());
+  }
+  zweit.musik(m);
 }
 static void zweitFigur() {
   k_figur_t f = {};
@@ -5653,6 +5678,101 @@ static void einstellungenAufSd() {
   sdGib();
 }
 
+// Ein Tastendruck, von der Tastatur oder vom Zweitbildschirm.
+static void tasteDruck(const Taste &t) {
+  letzteEingabe = millis();              // fuer den Leerlauf-Gag
+  if (weckerKlingelt) {                  // beim Klingeln: S = schlummern, sonst aus
+    if (t.art == TA_ZEICHEN && t.grund == 's') schlummerBis = millis() + 5UL * 60 * 1000;
+    weckerAus();
+    return;
+  }
+  tasteVerarbeiten(t);
+  letzteEingabe = millis();
+  if (zweit.an) zweit.aktivitaet();
+  nachrichtNeu = false; boteStufe = 0;   // Taste = Nachricht gesehen (LED aus, kein Bote)
+  if (gagLaeuft) { gagLaeuft = false; gagNaechste = millis() + 30000; }  // Gag bei Eingabe abbrechen
+  if (menuKruemel) { menuKruemel = false; menuNaechste = millis() + random(12000, 30000); }  // Menue-Kruemel weg bei Eingabe
+  if (raumAuto) raumAuto = false;        // Auto-Besuch wird bei Eingabe zum normalen (manuellen) Raum
+}
+
+// --- Bedienung vom Zweitbildschirm ------------------------------------
+// Das Display meldet nur, was angetippt wurde (krdp.h). Hier werden daraus dieselben Tasten
+// wie auf der Tastatur, deshalb verhaelt sich jede Seite wie gewohnt.
+// Senden, Loeschen und alles, was nach aussen wirkt, bleibt der Enter-Taste am Cardputer vorbehalten.
+static bool tippNurHier() {
+  switch (seite) {
+    case S_IR:     return irFile == IRF_KNOPF || (irFile == IRF_AUS && ir.modus != Infrarot::HAUPT && ir.markeOffen);
+    case S_SUBGHZ: return funkScreen == FUNK_FILE && funkFileWahl < (int)flip.eintraege.size() && !flip.eintraege[funkFileWahl].ordner;
+    case S_LORA:   return lora.proto != LoRaFunk::P_EIGEN && loraMenue && !loraKanaele && loraMenueWahl >= 2 && !(loraMc() && loraMenueWahl == 2);   // Rolle, Visitenkarte
+    case S_BT:     return btScreen == BT_MENU && btMenuWahl == 2;        // Beacon sendet sofort
+    case S_SDMENU: return sdMenueWahl == 2;                              // USB-Speicher: danach folgt ein Neustart
+    default:       return false;
+  }
+}
+// Auf diesen Seiten tun die Pfeiltasten mehr als blaettern (Text tippen, senden, verstellen).
+static bool tippKeinePfeile() {
+  switch (seite) {
+    case S_NOTIZ: case S_TASTEN: case S_WECKER: case S_ZWEIT: return true;
+    case S_WLAN:   return wlan.ansicht == WlanSuche::KENNWORT;
+    case S_EINST:  return nameEdit;
+    case S_IR:     return irFile == IRF_NEU || irFile == IRF_FERN;
+    case S_BT:     return btScreen == BT_FERN || btScreen == BT_TASTE;
+    case S_LORA:   return loraKanaele && (loraKanalNeu || loraKanalZeigen >= 0);
+    case S_AUDIO:  return alScreen != AL_MENU;
+    default:       return false;
+  }
+}
+static void tippTaste(TastenArt art, char z) {
+  const bool fn = fnAn, sh = shiftAn;
+  fnAn = art == TA_ZEICHEN; shiftAn = false;         // Fn+ESC verlaesst auch Textfelder, Fn+Pfeil blaettert im Chat
+  tasteDruck({ art, z, z, MOD_KEINE });
+  fnAn = fn; shiftAn = sh;
+}
+// Tasten des Musikplayers
+static uint8_t tippMusik(uint8_t taste) {
+  if (seite != S_MP3 || mp3.dateien.empty()) return KTE_ALT;
+  switch (taste) {
+    case MT_VORIGER:   tippTaste(TA_ZEICHEN, ','); break;
+    case MT_SPIELEN:   if (mp3.belegt) tippTaste(TA_ZEICHEN, 'p'); else tippTaste(TA_ENTER, 0); break;
+    case MT_STOP:      tippTaste(TA_LEER, ' '); break;
+    case MT_NAECHSTER: tippTaste(TA_ZEICHEN, '/'); break;
+    case MT_LEISER:    tippTaste(TA_ZEICHEN, ']'); break;
+    case MT_LAUTER:    tippTaste(TA_ZEICHEN, '\\'); break;
+    default: return KTE_NEIN;
+  }
+  return KTE_OK;
+}
+static uint8_t tippAusfuehren(const k_tipp_t &t) {
+  if (weckerKlingelt) { if (t.art != KT_ZURUECK) return KTE_NEIN; tippTaste(TA_ZEICHEN, '`'); return KTE_OK; }
+  if (seite == S_USB && usbSp.an) return KTE_NEIN;   // Verlassen startet neu
+  switch (t.art) {
+    case KT_ZURUECK: tippTaste(TA_ZEICHEN, '`'); return KTE_OK;
+    case KT_HOCH:
+    case KT_RUNTER:
+      if (zweitGeheim() || tippKeinePfeile()) return KTE_NEIN;
+      tippTaste(TA_ZEICHEN, t.art == KT_HOCH ? ';' : '.');
+      return KTE_OK;
+    case KT_MUSIK: return t.stand == zweit.listenStand() ? tippMusik(t.zeile) : KTE_ALT;
+    case KT_OEFFNEN:
+    case KT_WAEHLEN: break;
+    default: return KTE_NEIN;
+  }
+  if (zweitGeheim() || tippKeinePfeile()) return KTE_NEIN;
+  zeichnen();                                        // aktueller Stand des Menues
+  const int ziel = mit.ausschnittAb + t.zeile;
+  if (!mit.menueN || ziel >= mit.menueN || t.stand != zweit.listenStand()) return KTE_ALT;
+  const Seite vorher = seite;
+  const int weg = ziel - mit.menueWahl;
+  for (int i = abs(weg); i > 0; i--) tippTaste(TA_ZEICHEN, weg > 0 ? '.' : ';');
+  if (weg) zeichnen();
+  // Steht die Auswahl jetzt wirklich auf dem, was angetippt wurde?
+  if (seite != vorher || !mit.menueN || mit.menueWahl != ziel || mit.menuePruef != t.pruef) return KTE_ALT;
+  if (t.art == KT_WAEHLEN) return KTE_OK;
+  if (tippNurHier()) return KTE_HIER;
+  tippTaste(TA_ENTER, 0);
+  return KTE_OK;
+}
+
 void setup() {
   Serial.begin(115200);
   // NVS leer (Flash komplett geloescht / andere Firmware dazwischen)? Dann die
@@ -5736,6 +5856,10 @@ void loop() {
   if (espnow.an && seite != S_ESPNOW) espnow.beenden();   // Sicherung: ESP-NOW/WLAN aus
 
   bool neu = false;
+  if (mp3.ramKnapp) {                            // Musik geht vor: Funk zum Display kurz abgeben, Titel noch einmal starten
+    mp3.ramKnapp = false;
+    if (zweit.an && zweit.ramAbgeben()) mp3.abspielen(mp3.aktuell);
+  }
   if (zweit.an) {                                // Zweitbildschirm: laeuft im Hintergrund, Funkteil nur, wenn es frei ist
     zweitWerte();
     const bool frei = !espnow.an && !wache.an && !bt.aktiv() && !usbSp.an && !wlan.beschaeftigt() && !wardriving
@@ -5749,6 +5873,8 @@ void loop() {
   uint8_t nummer;
   bool gedrueckt;
   weckerTakt(neu);
+  k_tipp_t tipp;
+  if (zweit.an && zweit.tippHolen(tipp)) { zweit.tippAntwort(tippAusfuehren(tipp)); neu = true; }
   while (tastaturOk && tastatur.ereignis(nummer, gedrueckt)) {
     const Taste t = taste_aus_nummer(nummer);
     if (t.art == TA_MOD) {
@@ -5757,18 +5883,7 @@ void loop() {
       continue;
     }
     if (!gedrueckt || t.art == TA_NICHTS) continue;
-    if (weckerKlingelt) {                // beim Klingeln: S = schlummern, sonst aus
-      if (t.art == TA_ZEICHEN && t.grund == 's') schlummerBis = millis() + 5UL * 60 * 1000;
-      weckerAus(); neu = true; letzteEingabe = millis();
-      continue;
-    }
-    tasteVerarbeiten(t);
-    letzteEingabe = millis();            // fuer den Leerlauf-Gag
-    if (zweit.an) zweit.aktivitaet();
-    nachrichtNeu = false; boteStufe = 0;  // Taste = Nachricht gesehen (LED aus, kein Bote)
-    if (gagLaeuft) { gagLaeuft = false; gagNaechste = millis() + 30000; }  // Gag bei Eingabe abbrechen
-    if (menuKruemel) { menuKruemel = false; menuNaechste = millis() + random(12000, 30000); }  // Menue-Kruemel weg bei Eingabe
-    if (raumAuto) raumAuto = false;      // Auto-Besuch wird bei Eingabe zum normalen (manuellen) Raum
+    tasteDruck(t);
     neu = true;
   }
 
