@@ -14,7 +14,7 @@
 | **Uhr** | Uhrzeit (per WLAN oder GPS gestellt), Wecker, Weltzeit |
 | **LoRa** | Textchat mit öffentlichen und privaten Kanälen, Geräteliste und Radar |
 | **ESP-NOW** | Chat und Scanner direkt zwischen ESP32-Geräten, ganz ohne WLAN-Router |
-| **NFC** | Karten lesen (NFC-A), NFC-B, NFC-F (FeliCa) und NFC-V (ISO 15693) erkennen, Seite „Karteninfo“, Card Check |
+| **NFC** | Karten lesen (NFC-A), Seite „Karteninfo“, Card Check. NTAG-Aufkleber auslesen, beschreiben, klonen und emulieren (mit NTAG 215 am Gerät getestet). NFC-B, NFC-F (FeliCa) und NFC-V (ISO 15693) erkennen (noch nicht mit echten Karten getestet) |
 | **Sub-GHz (CC1101)** | Signalstärke, Scanner, Aufnehmen und Senden, Abspielen von der SD-Karte (315/433/868 MHz) |
 | **Infrarot** | Fernbedienungs-Dateien im Flipper-Format, Codes lernen (mit Unit IR), „Alle TV aus“ |
 | **Musik** | MP3, WAV und FLAC von der SD-Karte, über Lautsprecher oder Kopfhörer |

@@ -39,6 +39,7 @@ public:
 
   // Klonen (Schreiben des Dumps auf einen leeren NTAG)
   bool klonStart = false, klonFertig = false;
+  int klonSoll = 0;                          // so viele Seiten haette das Klonen schreiben sollen
   int klonSeiten = 0;                        // >0 geschrieben, -1 kein Dump, -2 Ziel kein Type-2, -3 Fehler
 
   // NDEF beschreiben (eigenen NTAG/Ultralight mit URL oder Text)
@@ -155,6 +156,12 @@ public:
           feldNeu(m5::nfc::NFC::A);
           return true;
         }
+        // select() setzt den Typ auf die grobe SAK-Schaetzung zurueck: aus jedem NTAG wuerde
+        // ein Ultralight mit nur 48 Byte. Den erkannten Typ wieder eintragen.
+        if (cachedPicc.sak == 0 && letzteType != m5::nfc::a::Type::Unknown) {
+          cachedPicc.type   = letzteType;
+          cachedPicc.blocks = m5::nfc::a::get_number_of_blocks(letzteType);
+        }
         p = cachedPicc;
         aktiv = true;
         selektiert = true;
@@ -166,7 +173,14 @@ public:
 
     // 2) Keine bekannte Karte (mehr): neue Karte suchen.
     if (!aktiv && nfc_a.detect(p)) {
+      if (!istLetzte(p)) {              // andere Karte: alte Ergebnisse gehoeren nicht zu ihr
+        dumpFertig = klonFertig = schreibFertig = false;
+        meldung = emuMeldung = "";
+      }
       const bool erkannt = nfc_a.identify(p);
+      ausSpeicher = false; versionRoh = seite3Roh = "";
+      if (erkannt && p.sak == 0 && (p.type == m5::nfc::a::Type::Unknown || p.type == m5::nfc::a::Type::MIFARE_Ultralight))
+        speicherErkennen(p);
       uid        = hexBytes(p.uid, p.size);
       sak        = p.sak;
       atqa       = p.atqa;
@@ -195,6 +209,9 @@ public:
     // 3) Karte ist aktiviert: optional auslesen/klonen, dann HALT fuer naechste Runde.
     if (aktiv) {
       letzteSicht = millis();
+      // Auftraege brauchen den genauen Typ auch in der Bibliothek (Seitenzahl, Lesebefehl).
+      // Klappt das nicht, melden die Auftraege selbst "fehlgeschlagen".
+      if ((dumpStart || klonStart || schreibStart) && p.sak == 0) nfc_a.reactivate(p);
       if (dumpStart) { dumpSeiten = dumpT2T(p); dumpDatei = false; dumpStart = false; dumpFertig = true; wechsel = true; }
       if (klonStart) { klonSeiten = klonT2T(p); klonStart = false; klonFertig = true; meldung = ""; wechsel = true; }
       if (ccStart) {
@@ -297,17 +314,50 @@ public:
     }
     emuUid = hexBytes(id, idN);
     emuTyp = picc.typeAsString().c_str();
+    emuGelesen = false;
     emuAktiv = true;
     return true;
   }
 
-  // Laufend im Loop aufrufen, solange emuAktiv. Rueckgabe = Zustandscode
+  // Laufend im Loop aufrufen, solange emuAktiv. Rueckgabe = Zustandscode fuer die Anzeige
   // (0 None, 1 Off, 2 Idle, 3 Ready, 4 Active, 5 Halt).
+  // Ein Lesegeraet wartet nur wenige Millisekunden auf jede Antwort. Darum hier ohne Pause
+  // abfragen: ohne Leser kurz, bei laufendem Gespraech bis es 80 ms still ist. Zeichnen und
+  // alles andere kommt erst danach dran. Eine Taste (INT der Tastatur, G11) beendet die Runde.
+  uint32_t emuGelesenAb = 0;                 // zuletzt von einem Lesegeraet ausgewaehlt
+  bool     emuGelesen = false;
   uint8_t emuTakt() {
     if (!emuAktiv) return 0;
-    Units.update();
-    emu_a.update();
+    using Z = m5::nfc::EmulationLayerA::State;
+    const uint32_t start = millis();
+    uint32_t ruhigSeit = start;
+    Z vorher = emu_a.state();
+    for (;;) {
+      Units.update();
+      emu_a.update();
+      const Z z = emu_a.state();
+      const uint32_t t = millis();
+      if (z == Z::Active) { emuGelesen = true; emuGelesenAb = t; }
+      if (z != vorher) { vorher = z; ruhigSeit = t; }
+      const bool gespraech = z == Z::Ready || z == Z::Active || t - ruhigSeit < 80;
+      if (t - start >= (gespraech ? 1500u : 40u)) break;
+      if (!gespraech && digitalRead(11) == LOW) break;
+    }
+    if (emuGelesen && millis() - emuGelesenAb < 3000) return 4;    // Erfolg lange genug zeigen
     return (uint8_t)emu_a.state();
+  }
+
+  // Steht im nachgestellten Speicher ueberhaupt etwas, das ein Handy anzeigen kann?
+  bool emuLeer() const {
+    int i = 16;
+    while (i + 1 < (int)sizeof(emuMem)) {
+      const uint8_t art = emuMem[i];
+      if (art == 0x00) { i++; continue; }
+      if (art == 0x03) return emuMem[i + 1] == 0;
+      if (art == 0xFE) return true;
+      i += 2 + emuMem[i + 1];                // z.B. Sperr-Angaben beim NTAG213
+    }
+    return true;
   }
 
   void emuStop() {
@@ -731,6 +781,62 @@ private:
     return erg;
   }
 
+  // Typ nach der Groessenangabe im Speicher (Seite 3: E1 <Version> <Groesse>), fuer Chips, die auf
+  // GetVersion nicht oder nicht wie das NXP-Original antworten. Liest nur, schreibt nichts.
+  bool   ausSpeicher = false;               // Typ stammt aus Seite 3
+  String versionRoh;                        // Antwort auf GetVersion, wenn sie nicht zuzuordnen war
+  String seite3Roh;                         // Seite 3, ebenso
+  void speicherErkennen(m5::nfc::a::PICC &p) {
+    using namespace m5::nfc::a;
+    // Mit gueltigem Typ arbeiten: bei "Unknown" schickt die Bibliothek die Karte zwischen zwei
+    // Befehlen nicht in den Haltezustand, und eine noch aktive Karte laesst sich nicht aufwecken.
+    PICC q = p;
+    q.type = Type::MIFARE_Ultralight; q.blocks = get_number_of_blocks(q.type);
+    const auto wecken = [&](const PICC &k) {
+      for (int i = 0; i < 3; i++) {
+        if (nfc_a.reactivate(k)) return true;
+        unit.nfcaHlt(); delay(3);
+      }
+      return false;
+    };
+    unit.nfcaHlt(); delay(3);
+
+    uint8_t cc[4] = {0}, v[8] = {0};
+    bool ccDa = false, vDa = false;
+    for (int i = 0; i < 3 && !ccDa; i++) ccDa = wecken(q) && nfc_a.read4(cc, 3);
+    for (int i = 0; i < 3 && !vDa; i++) {
+      const uint8_t cmd = 0x60;
+      uint16_t n = sizeof v;
+      vDa = wecken(q) && unit.nfcaTransceive(v, n, &cmd, 1, 10, 8) && n == 8;   // nur ganze Antworten
+    }
+    versionRoh = vDa  ? hexBytes(v, 8)  : String(T("keine Antwort", "no answer"));
+    seite3Roh  = ccDa ? hexBytes(cc, 4) : String(T("nicht lesbar", "not readable"));
+
+    // 1. Antwort wie vom Original (beim ersten Mal nur gestoert), 2. Groesse aus Seite 3,
+    // 3. NTAG-Antwort eines anderen Herstellers.
+    Type t = vDa ? version3_to_type(v) : Type::Unknown;
+    const bool original = t != Type::Unknown;
+    if (!original && ccDa && cc[0] == 0xE1)
+      t = cc[2] == 0x12 ? Type::NTAG_213 : cc[2] == 0x3E ? Type::NTAG_215 : cc[2] == 0x6D ? Type::NTAG_216 : Type::Unknown;
+    if (t == Type::Unknown && vDa && v[0] == 0x00 && v[2] == 0x04 && v[7] == 0x03)
+      t = v[6] == 0x0F ? Type::NTAG_213 : v[6] == 0x11 ? Type::NTAG_215 : v[6] == 0x13 ? Type::NTAG_216 : Type::Unknown;
+
+    if (original) {
+      p.type = t; p.blocks = get_number_of_blocks(t);
+      versionRoh = seite3Roh = "";
+    } else if (t != Type::Unknown) {
+      // Kann der Chip auch den Lesebefehl der NTAGs? Sonst als Ultralight weiterfuehren.
+      PICC z = p;
+      z.type = t; z.blocks = get_number_of_blocks(t);
+      uint8_t probe[4] = {0};
+      bool ok = false;
+      for (int i = 0; i < 3 && !ok; i++) ok = wecken(z) && nfc_a.read4(probe, 3) && (!ccDa || !memcmp(probe, cc, 4));
+      p = ok ? z : q;
+      ausSpeicher = ok;
+    } else if (ccDa) p = q;                 // antwortet auf Ultralight-Lesen: wenigstens so fuehren
+    nfc_a.deactivate();
+  }
+
   void infosA(const m5::nfc::a::PICC &p, bool erkannt) {
     using namespace m5::nfc::a;
     infos.clear();
@@ -747,6 +853,7 @@ private:
     else if (p.type == Type::MIFARE_UltralightC) wie = T("3DES-Antwort der Karte", "card's 3DES response");
     else if (is_mifare_classic(p.type)) wie = p.ats.TL ? T("laut SAK", "by SAK") : T("laut SAK, ohne ATS", "by SAK, no ATS");
     else if (is_mifare_plus(p.type) && p.sub_type_plus == SubTypePlus::None && p.type != Type::MIFARE_Plus_SE) wie = T("laut SAK", "by SAK");
+    else if (ausSpeicher) wie = T("nach Größe, kein NXP-Original", "by size, not an NXP original");
     else if (is_ntag2(p.type) || is_mifare_ultralight(p.type)) wie = "GetVersion";
     else wie = T("Antwort der Karte", "card's response");
 
@@ -780,6 +887,8 @@ private:
     char t[32];
     snprintf(t, sizeof t, "%04X / %02X", p.atqa, p.sak);
     info("ATQA / SAK", t);
+    if (versionRoh.length()) info("GetVersion", versionRoh);
+    if (seite3Roh.length())  info(T("Speicherseite 3", "Memory page 3"), seite3Roh);
     if (p.isISO14443_4() && p.ats.TL) {
       info(T("Max. Paketgröße", "Max. frame size"), String(m5::nfc::isodep::fsci_to_fsc(p.ats.fsci())) + " Byte");
       if (p.ats.validTA()) {
@@ -954,9 +1063,16 @@ private:
     if (dumpSeiten <= 4) return -1;
     if (p.sak != 0x00)   return -2;
     const int ende = letzteDatenSeite(dumpSeiten);
+    klonSoll = ende - 3;
+    // Groesse von Quelle und Ziel laut Seite 3. Nie ueber den Datenbereich des Ziels hinaus:
+    // dahinter liegen Sperr- und Einstellseiten.
+    uint8_t cc[4] = {0};
+    if (!nfc_a.read4(cc, 3)) return -3;
+    const bool ntagDump = dumpRoh[12] == 0xE1 && (dumpSeiten == 45 || dumpSeiten == 135 || dumpSeiten == 231);
+    if (ntagDump && (cc[0] != 0xE1 || cc[2] < dumpRoh[14])) return -4;
     int ok = 0;
     for (int s = 4; s <= ende; s++) {
-      if (!nfc_a.write4((uint8_t)s, &dumpRoh[s * 4], 4)) break;
+      if (!nfc_a.write4((uint8_t)s, &dumpRoh[s * 4], 4, !ntagDump)) break;
       delay(12);
       ok++;
     }

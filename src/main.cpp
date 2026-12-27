@@ -3529,10 +3529,10 @@ static void nfcSeite() {
                         ? SCHRIFT_MITTEL : SCHRIFT_KLEIN;
     textLinks(bild, ue, nfc.emuUid.c_str(), 8, 62, f);
     textUmbruch(SCHRIFT_KLEIN, T("Typ: ", "Type: ") + nfc.emuTyp, 8, 84, inf);
-    const char *zust = nfcEmuState == 4 ? T("Zustand: gelesen (aktiv)", "State: read (active)")
-                     : nfcEmuState == 3 ? T("Zustand: bereit", "State: ready")
-                     : nfcEmuState == 5 ? T("Zustand: angehalten", "State: halted")
-                     : T("Zustand: wartet auf Leser", "State: waiting for reader");
+    if (nfc.emuLeer()) textLinks(bild, SCHRIFT_KLEIN, T("Inhalt leer: Handy zeigt nichts", "Empty: phone shows nothing"), 8, 98, farbe().wahl);
+    const char *zust = nfcEmuState == 4 ? T("Lesegerät hat Kontakt!", "Reader has contact!")
+                     : nfc.emuGelesen   ? T("Wartet. Kontakt war da.", "Waiting. Contact was made.")
+                     : T("Wartet auf Lesegerät", "Waiting for reader");
     textLinks(bild, SCHRIFT_KLEIN, zust, 8, 112, f);
     return;
   }
@@ -3602,42 +3602,48 @@ static void nfcSeite() {
   textLinks(bild, SCHRIFT_KLEIN, zufall ? T("Nummer (wechselt)", "Number (changes)") : T("Nummer (UID)", "Number (UID)"), 8, 38, inf);
   const Schrift &uf = textBreite(bild, SCHRIFT_GROSS, nfc.uid.c_str()) <= W - 16 ? SCHRIFT_GROSS
                     : textBreite(bild, SCHRIFT_MITTEL, nfc.uid.c_str()) <= W - 16 ? SCHRIFT_MITTEL : SCHRIFT_KLEIN;
-  textLinks(bild, uf, nfc.uid.c_str(), 8, 60, f);
-  const int y = textUmbruch(SCHRIFT_KLEIN, T("Typ: ", "Type: ") + nfc.typ, 8, 84, f);
+  textLinks(bild, uf, nfc.uid.c_str(), 8, 59, f);
+  const int y = textUmbruch(SCHRIFT_KLEIN, T("Typ: ", "Type: ") + nfc.typ, 8, 76, f);
   char t[32];
   snprintf(t, sizeof t, "ATQA %04X   SAK %02X", nfc.atqa, nfc.sak);
-  textLinks(bild, SCHRIFT_KLEIN, t, 8, y + 2, inf);
-  // Rueckmeldung zum Auslesen (Taste D) bzw. Klonen (Taste K) - nur wenn
-  // unter der ATQA-Zeile noch Platz bis zur Fusszeile ist (sonst Ueberlappung).
-  if (y + 18 > H - FUSS) {
-    /* kein Platz */
+  // Letzte Zeile: Ergebnis von D/K/W, sonst ein Hinweis. Braucht der Typ zwei Zeilen,
+  // hat das Ergebnis Vorrang vor der ATQA-Zeile.
+  const bool platz = y + 16 + 3 <= H - FUSS;
+  const bool ergebnis = nfc.klonFertig || nfc.dumpFertig || nfc.schreibFertig || nfc.emuMeldung.length();
+  if (platz || !ergebnis) textLinks(bild, SCHRIFT_KLEIN, t, 8, y, inf);
+  const int yh = platz ? y + 16 : y;
+  if (!platz && !ergebnis) {
+    /* kein Platz fuer den Hinweis */
   } else if (nfc.klonFertig) {
-    String m = nfc.klonSeiten > 0 ? String(nfc.klonSeiten) + T(" Seiten geschrieben", " pages written")
+    String m = nfc.klonSeiten > 0 && nfc.klonSeiten < nfc.klonSoll
+             ? String(T("Nur ", "Only ")) + nfc.klonSeiten + T(" von ", " of ") + nfc.klonSoll + T(" Seiten!", " pages!")
+             : nfc.klonSeiten > 0 ? String(nfc.klonSeiten) + T(" Seiten geschrieben", " pages written")
              : nfc.klonSeiten == -1 ? T("Erst D auslesen", "Dump with D first")
              : nfc.klonSeiten == -2 ? T("Ziel kein NTAG", "Target not NTAG")
+             : nfc.klonSeiten == -4 ? T("Ziel zu klein oder kein NTAG", "Target too small or not NTAG")
              : T("Schreiben fehlgeschlagen", "Write failed");
-    textLinks(bild, SCHRIFT_KLEIN, m.c_str(), 8, y + 18, f);
+    textLinks(bild, SCHRIFT_KLEIN, m.c_str(), 8, yh, f);
   } else if (nfc.dumpFertig) {
     String m = nfc.dumpSeiten > 0 ? String(nfc.dumpSeiten) + T(" Seiten gelesen", " pages read")
              : nfc.dumpSeiten == -1 ? T("Nur NTAG/Ultralight lesbar", "Only NTAG/Ultralight readable")
              : T("Lesen fehlgeschlagen", "Read failed");
-    textLinks(bild, SCHRIFT_KLEIN, m.c_str(), 8, y + 18, f);
+    textLinks(bild, SCHRIFT_KLEIN, m.c_str(), 8, yh, f);
   } else if (nfc.schreibFertig) {
     String m = nfc.schreibErg == 1 ? T("NDEF geschrieben", "NDEF written")
              : nfc.schreibErg == -1 ? T("Nur NTAG/Ultralight", "Only NTAG/Ultralight")
              : nfc.schreibErg == -2 ? T("Tag nicht NDEF-fähig", "Tag not NDEF capable")
              : T("Schreiben fehlgeschlagen", "Write failed");
-    textLinks(bild, SCHRIFT_KLEIN, m.c_str(), 8, y + 18, f);
+    textLinks(bild, SCHRIFT_KLEIN, m.c_str(), 8, yh, f);
   } else if (nfc.emuMeldung.length()) {
-    textLinks(bild, SCHRIFT_KLEIN, nfc.emuMeldung.c_str(), 8, y + 18, inf);
+    textLinks(bild, SCHRIFT_KLEIN, nfc.emuMeldung.c_str(), 8, yh, inf);
   } else if (nfc.dumpDatei && !nfc.dumpFehler.length()) {
-    textLinks(bild, SCHRIFT_KLEIN, T("E emuliert Dump aus Datei", "E emulates dump from file"), 8, y + 18, farbe().wahl);
+    textLinks(bild, SCHRIFT_KLEIN, T("E emuliert Dump aus Datei", "E emulates dump from file"), 8, yh, farbe().wahl);
   } else if (zufall) {
-    textLinks(bild, SCHRIFT_KLEIN, T("Bankkarte? -> NFC > Card Check", "Bank card? -> NFC > Card Check"), 8, y + 18, inf);
+    textLinks(bild, SCHRIFT_KLEIN, T("Bankkarte? -> Card Check", "Bank card? -> Card Check"), 8, yh, inf);
   } else if (nfc.sak != 0) {
-    textLinks(bild, SCHRIFT_KLEIN, T("Auslesen/Klonen/Emul. nur bei NTAG", "Dump/clone/emul. NTAG only"), 8, y + 18, inf);
+    textLinks(bild, SCHRIFT_KLEIN, T("Klonen/Emul. nur bei NTAG", "Dump/clone/emul. NTAG only"), 8, yh, inf);
   } else {
-    textLinks(bild, SCHRIFT_KLEIN, T("Enter: alle Karteninfos", "Enter: all card info"), 8, y + 18, inf);
+    textLinks(bild, SCHRIFT_KLEIN, T("Enter: alle Karteninfos", "Enter: all card info"), 8, yh, inf);
   }
 }
 
