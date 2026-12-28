@@ -16,6 +16,7 @@ anderen Open-Source-Projekten oder beruhen auf deren Daten. Hier steht, was wohe
 | [SparkFun BMI270 Arduino Library](https://github.com/sparkfun/SparkFun_BMI270_Arduino_Library) (enthält Bosch BMI270 API) | Lage-/Bewegungssensor | MIT (SparkFun) / BSD-3-Clause (Bosch) |
 | [minimp3](https://github.com/lieff/minimp3) (in `lib/freie_decoder/`) | MP3 dekodieren | CC0 1.0 |
 | [dr_flac / dr_wav](https://github.com/mackron/dr_libs) (in `lib/freie_decoder/`) | FLAC / WAV dekodieren | Public Domain (Unlicense) oder MIT-0 |
+| [esptool-js](https://github.com/espressif/esptool-js) 0.7.1 (nur Web-Flasher, vom Browser über jsDelivr geladen) | Flashen im Browser | Apache-2.0 |
 | [Arduino-ESP32](https://github.com/espressif/arduino-esp32) / ESP-IDF | Grundsystem | LGPL-2.1 / Apache-2.0 |
 
 ## 2. Übernommener oder angelehnter Code

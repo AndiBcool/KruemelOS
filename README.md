@@ -91,6 +91,7 @@ Alle Funk- und Sicherheitsfunktionen sind für **autorisierte Tests an eigener H
 - `ui/` – UI-Vorlagen & Spezifikation (`UI-SPEC.md`, Mockups, Icons)
 - `sd_vorlagen/` – Dateien für die SD-Karte (IR-Codes aus Flipper-IRDB, NFC-Vorlage)
 - `werkzeuge/` – Hilfsskripte (Umwandlung der Krümel-Sprites, Bildschirmfotos für die README)
+- `webflasher/` – Webseite zum Installieren im Browser (noch nicht online). Das Voll-Image aus dem Release gehört nach `webflasher/firmware/`.
 - `docs/bilder/` – Bildschirmfotos für diese Seite
 - `platformio.ini` – Build-Konfiguration
 
@@ -98,7 +99,7 @@ Alle Funk- und Sicherheitsfunktionen sind für **autorisierte Tests an eigener H
 - **Code:** MIT-Lizenz, siehe [`LICENSE`](LICENSE).
 - **Krümel-Grafiken** (Figur, Sprites, Animationen): eigene Lizenz, nur zusammen mit dieser
   Firmware bzw. Software des Urhebers nutzbar – siehe [`LIZENZ-KRUEMEL.md`](LIZENZ-KRUEMEL.md).
-- **Titelbild** (`docs/bilder/titelbild.png`): mit ChatGPT erstellt und nachbearbeitet, nicht Teil der Krümel-Lizenz.
+- **Titelbild** (`docs/bilder/titelbild.png`) und Bildausschnitte des Web-Flashers (`webflasher/bilder/*.webp`): mit ChatGPT erstellt und nachbearbeitet, nicht Teil der Krümel-Lizenz.
 - **Fremde Bestandteile** (Bibliotheken, Daten) behalten ihre eigenen Lizenzen – siehe
   [`QUELLEN.md`](QUELLEN.md).
 

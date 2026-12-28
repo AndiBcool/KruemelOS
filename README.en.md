@@ -76,13 +76,14 @@ All radio and security functions are meant for **authorized tests on your own ha
 - `ui/` – UI templates and specification
 - `sd_vorlagen/` – files for the SD card (IR codes from Flipper-IRDB, NFC template)
 - `werkzeuge/` – helper scripts (sprite conversion, screenshots)
+- `webflasher/` – web page for installing from the browser (not online yet). Put the full image from the release into `webflasher/firmware/`.
 - `docs/bilder/` – pictures for this page
 
 ## License
 
 - **Code:** MIT license, see [`LICENSE`](LICENSE).
 - **Krümel artwork** (character, sprites, animations): separate license, may only be used together with this firmware or other software by the author. See [`LIZENZ-KRUEMEL.md`](LIZENZ-KRUEMEL.md).
-- **Title picture** (`docs/bilder/titelbild.png`): made with ChatGPT and edited, not covered by the Krümel license.
+- **Title picture** (`docs/bilder/titelbild.png`) and web flasher picture parts (`webflasher/bilder/*.webp`): made with ChatGPT and edited, not covered by the Krümel license.
 - **Third-party parts** (libraries, data) keep their own licenses. See [`QUELLEN.md`](QUELLEN.md).
 
 KrümelOS is a private project and **not an official M5Stack product**.

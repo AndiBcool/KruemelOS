@@ -1,0 +1,10 @@
+{
+  "versionen": [
+    {
+      "version": "1.2",
+      "datei": "firmware/KruemelOS_v1.2_vollimage.bin",
+      "groesse": 2720160,
+      "sha256": "a309f64e23f19b94fcc6925451e119d0c05ef5e31e840e6269a43183bb3deeb5"
+    }
+  ]
+}

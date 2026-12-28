@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KrümelOS Web-Flasher für den Cardputer ADV</title>
+<meta name="description" content="KrümelOS direkt im Browser auf den M5Stack Cardputer ADV installieren.">
+<meta name="theme-color" content="#070c30">
+<link rel="icon" type="image/png" href="bilder/symbol.png">
+<link rel="stylesheet" href="stil.css">
+<script type="importmap">
+{ "imports": { "esptool-js": "https://cdn.jsdelivr.net/npm/esptool-js@0.7.1/bundle.js" },
+  "integrity": { "https://cdn.jsdelivr.net/npm/esptool-js@0.7.1/bundle.js": "sha256-1qSwt8m3R6c3DPqXYWSpYvVjMtX6p8O0XNuVoqix1FY=" } }
+</script>
+</head>
+<body>
+<canvas id="szene" aria-hidden="true"></canvas>
+<div id="laeufer" class="krumel" aria-hidden="true"></div>
+
+<div class="leiste">
+  <a class="github" href="https://github.com/AndiBcool/KruemelOS" target="_blank" rel="noopener"><svg viewBox="0 0 11 9" width="22" height="18" aria-hidden="true" shape-rendering="crispEdges"><path fill="currentColor" d="M3 0L0 4.5L3 9H5L2.2 4.5L5 0zM8 0L11 4.5L8 9H6L8.8 4.5L6 0z"/></svg><span data-t="github">KrümelOS auf GitHub</span></a>
+  <button id="ruhe" type="button" aria-pressed="false" data-t="ruhe">Hintergrund anhalten</button>
+  <div class="sprache" role="group" aria-label="Sprache / Language">
+    <button type="button" data-sprache="de">DE</button><button type="button" data-sprache="en">EN</button>
+  </div>
+</div>
+
+<header>
+  <img class="held" src="bilder/kruemel_held.webp" width="480" height="294" alt="Krümel, das Meerschweinchen, mit Fliegerbrille und Daumen hoch">
+  <div class="titel">
+    <h1><svg viewBox="-2.5 -2.5 62 14" role="img" aria-label="KrümelOS" shape-rendering="crispEdges"><defs><linearGradient id="lw" x1="0" y1="0" x2="0" y2="9" gradientUnits="userSpaceOnUse"><stop offset=".62" stop-color="#fff"/><stop offset=".62" stop-color="#cfe4ff"/></linearGradient><linearGradient id="lg" x1="0" y1="0" x2="0" y2="9" gradientUnits="userSpaceOnUse"><stop offset=".62" stop-color="#ffc21a"/><stop offset=".62" stop-color="#ff9d0a"/></linearGradient></defs><path d="M0 0h2v1h-2zM5 0h2v1h-2zM0 1h2v1h-2zM4 1h2v1h-2zM0 2h2v1h-2zM3 2h2v1h-2zM0 3h4v1h-4zM0 4h3v1h-3zM0 5h4v1h-4zM0 6h2v1h-2zM3 6h2v1h-2zM0 7h2v1h-2zM4 7h2v1h-2zM0 8h2v1h-2zM5 8h2v1h-2zM8 3h2v1h-2zM11 3h2v1h-2zM8 4h5v1h-5zM8 5h3v1h-3zM8 6h2v1h-2zM8 7h2v1h-2zM8 8h2v1h-2zM14 0h2v1h-2zM18 0h2v1h-2zM14 1h2v1h-2zM18 1h2v1h-2zM14 3h2v1h-2zM18 3h2v1h-2zM14 4h2v1h-2zM18 4h2v1h-2zM14 5h2v1h-2zM18 5h2v1h-2zM14 6h2v1h-2zM18 6h2v1h-2zM14 7h6v1h-6zM15 8h5v1h-5zM21 3h9v1h-9zM21 4h10v1h-10zM21 5h2v1h-2zM25 5h2v1h-2zM29 5h2v1h-2zM21 6h2v1h-2zM25 6h2v1h-2zM29 6h2v1h-2zM21 7h2v1h-2zM25 7h2v1h-2zM29 7h2v1h-2zM21 8h2v1h-2zM25 8h2v1h-2zM29 8h2v1h-2zM33 3h4v1h-4zM32 4h2v1h-2zM36 4h2v1h-2zM32 5h6v1h-6zM32 6h2v1h-2zM32 7h2v1h-2zM36 7h2v1h-2zM33 8h4v1h-4zM39 0h2v1h-2zM39 1h2v1h-2zM39 2h2v1h-2zM39 3h2v1h-2zM39 4h2v1h-2zM39 5h2v1h-2zM39 6h2v1h-2zM39 7h2v1h-2zM39 8h2v1h-2zM43 0h5v1h-5zM42 1h7v1h-7zM42 2h2v1h-2zM47 2h2v1h-2zM42 3h2v1h-2zM47 3h2v1h-2zM42 4h2v1h-2zM47 4h2v1h-2zM42 5h2v1h-2zM47 5h2v1h-2zM42 6h2v1h-2zM47 6h2v1h-2zM42 7h7v1h-7zM43 8h5v1h-5zM51 0h6v1h-6zM50 1h7v1h-7zM50 2h2v1h-2zM50 3h2v1h-2zM50 4h7v1h-7zM55 5h2v1h-2zM55 6h2v1h-2zM50 7h7v1h-7zM50 8h6v1h-6z" fill="#59b7ff" stroke="#59b7ff" stroke-width="4.4"/><path d="M0 0h2v1h-2zM5 0h2v1h-2zM0 1h2v1h-2zM4 1h2v1h-2zM0 2h2v1h-2zM3 2h2v1h-2zM0 3h4v1h-4zM0 4h3v1h-3zM0 5h4v1h-4zM0 6h2v1h-2zM3 6h2v1h-2zM0 7h2v1h-2zM4 7h2v1h-2zM0 8h2v1h-2zM5 8h2v1h-2zM8 3h2v1h-2zM11 3h2v1h-2zM8 4h5v1h-5zM8 5h3v1h-3zM8 6h2v1h-2zM8 7h2v1h-2zM8 8h2v1h-2zM14 0h2v1h-2zM18 0h2v1h-2zM14 1h2v1h-2zM18 1h2v1h-2zM14 3h2v1h-2zM18 3h2v1h-2zM14 4h2v1h-2zM18 4h2v1h-2zM14 5h2v1h-2zM18 5h2v1h-2zM14 6h2v1h-2zM18 6h2v1h-2zM14 7h6v1h-6zM15 8h5v1h-5zM21 3h9v1h-9zM21 4h10v1h-10zM21 5h2v1h-2zM25 5h2v1h-2zM29 5h2v1h-2zM21 6h2v1h-2zM25 6h2v1h-2zM29 6h2v1h-2zM21 7h2v1h-2zM25 7h2v1h-2zM29 7h2v1h-2zM21 8h2v1h-2zM25 8h2v1h-2zM29 8h2v1h-2zM33 3h4v1h-4zM32 4h2v1h-2zM36 4h2v1h-2zM32 5h6v1h-6zM32 6h2v1h-2zM32 7h2v1h-2zM36 7h2v1h-2zM33 8h4v1h-4zM39 0h2v1h-2zM39 1h2v1h-2zM39 2h2v1h-2zM39 3h2v1h-2zM39 4h2v1h-2zM39 5h2v1h-2zM39 6h2v1h-2zM39 7h2v1h-2zM39 8h2v1h-2zM43 0h5v1h-5zM42 1h7v1h-7zM42 2h2v1h-2zM47 2h2v1h-2zM42 3h2v1h-2zM47 3h2v1h-2zM42 4h2v1h-2zM47 4h2v1h-2zM42 5h2v1h-2zM47 5h2v1h-2zM42 6h2v1h-2zM47 6h2v1h-2zM42 7h7v1h-7zM43 8h5v1h-5zM51 0h6v1h-6zM50 1h7v1h-7zM50 2h2v1h-2zM50 3h2v1h-2zM50 4h7v1h-7zM55 5h2v1h-2zM55 6h2v1h-2zM50 7h7v1h-7zM50 8h6v1h-6z" fill="#070c30" stroke="#070c30" stroke-width="3.4"/><path d="M0 0h2v1h-2zM5 0h2v1h-2zM0 1h2v1h-2zM4 1h2v1h-2zM0 2h2v1h-2zM3 2h2v1h-2zM0 3h4v1h-4zM0 4h3v1h-3zM0 5h4v1h-4zM0 6h2v1h-2zM3 6h2v1h-2zM0 7h2v1h-2zM4 7h2v1h-2zM0 8h2v1h-2zM5 8h2v1h-2zM8 3h2v1h-2zM11 3h2v1h-2zM8 4h5v1h-5zM8 5h3v1h-3zM8 6h2v1h-2zM8 7h2v1h-2zM8 8h2v1h-2zM14 0h2v1h-2zM18 0h2v1h-2zM14 1h2v1h-2zM18 1h2v1h-2zM14 3h2v1h-2zM18 3h2v1h-2zM14 4h2v1h-2zM18 4h2v1h-2zM14 5h2v1h-2zM18 5h2v1h-2zM14 6h2v1h-2zM18 6h2v1h-2zM14 7h6v1h-6zM15 8h5v1h-5zM21 3h9v1h-9zM21 4h10v1h-10zM21 5h2v1h-2zM25 5h2v1h-2zM29 5h2v1h-2zM21 6h2v1h-2zM25 6h2v1h-2zM29 6h2v1h-2zM21 7h2v1h-2zM25 7h2v1h-2zM29 7h2v1h-2zM21 8h2v1h-2zM25 8h2v1h-2zM29 8h2v1h-2zM33 3h4v1h-4zM32 4h2v1h-2zM36 4h2v1h-2zM32 5h6v1h-6zM32 6h2v1h-2zM32 7h2v1h-2zM36 7h2v1h-2zM33 8h4v1h-4zM39 0h2v1h-2zM39 1h2v1h-2zM39 2h2v1h-2zM39 3h2v1h-2zM39 4h2v1h-2zM39 5h2v1h-2zM39 6h2v1h-2zM39 7h2v1h-2zM39 8h2v1h-2z" fill="url(#lw)"/><path d="M43 0h5v1h-5zM42 1h7v1h-7zM42 2h2v1h-2zM47 2h2v1h-2zM42 3h2v1h-2zM47 3h2v1h-2zM42 4h2v1h-2zM47 4h2v1h-2zM42 5h2v1h-2zM47 5h2v1h-2zM42 6h2v1h-2zM47 6h2v1h-2zM42 7h7v1h-7zM43 8h5v1h-5zM51 0h6v1h-6zM50 1h7v1h-7zM50 2h2v1h-2zM50 3h2v1h-2zM50 4h7v1h-7zM55 5h2v1h-2zM55 6h2v1h-2zM50 7h7v1h-7zM50 8h6v1h-6z" fill="url(#lg)"/></svg><span>Cardputer ADV Flasher</span></h1>
+    <p class="spruch" id="spruch" aria-hidden="true"></p>
+  </div>
+</header>
+
+<main>
+  <p id="hinweis" class="hinweis" hidden></p>
+  <div class="spalten">
+    <section class="karte schritte" aria-labelledby="ueInst">
+      <h2 id="ueInst" data-t="ueInst">Firmware installieren</h2>
+      <ol>
+        <li id="s1"><h3 data-t="s1">Cardputer per USB anschließen</h3>
+          <p data-t="s1t">Mit einem Datenkabel, nicht mit einem reinen Ladekabel. Die SD-Karte bleibt im Gerät.</p></li>
+        <li id="s2"><h3 data-t="s2">Verbindung herstellen</h3>
+          <p data-t="s2t">Im Fenster des Browsers „USB JTAG/serial“ auswählen.</p>
+          <button id="verbinden" class="knopf" type="button" data-t="verbinden">Cardputer verbinden</button></li>
+        <li id="s3"><h3 data-t="s3">Art der Installation wählen</h3>
+          <div class="wahl" role="radiogroup" aria-labelledby="s3">
+            <label><input type="radio" name="art" value="behalten" checked><span><b data-t="behalten">Einstellungen behalten</b><small data-t="behaltenT">Für Updates. Krümel behält sein Level.</small></span></label>
+            <label><input type="radio" name="art" value="neu"><span><b data-t="neu">Alles neu</b><small data-t="neuT">Löscht den ganzen internen Speicher.</small></span></label>
+          </div></li>
+        <li id="s4"><h3><span data-t="s4">KrümelOS installieren</span> <span id="version" class="marke"></span></h3>
+          <label class="haken"><input id="istAdv" type="checkbox"><span data-t="istAdv">Angeschlossen ist ein Cardputer <b>ADV</b>. Mir ist klar, dass die bisherige Firmware ersetzt wird, auch ein Launcher.</span></label>
+          <button id="installieren" class="knopf gelb" type="button" disabled data-t="installieren">Jetzt installieren</button></li>
+      </ol>
+    </section>
+
+    <div class="rechts">
+      <section class="karte verbindung" id="kVerbindung" aria-labelledby="ueVerb">
+        <h2 id="ueVerb" data-t="ueVerb">Verbindung zum Cardputer</h2>
+        <div class="vInhalt" aria-live="polite">
+          <i class="lampe" aria-hidden="true"></i>
+          <div><strong id="vTitel"></strong><p id="vText"></p>
+          <button id="trennen" class="klein" type="button" hidden data-t="trennen">Trennen</button></div>
+        </div>
+        <img class="geraet" src="bilder/cardputer.webp" width="300" height="218" alt="">
+      </section>
+
+      <section class="karte lauf" id="kLauf" aria-labelledby="lTitel">
+        <h2 id="lTitel" aria-live="polite"></h2>
+        <div class="bahn" aria-hidden="true"><div id="renner" class="krumel"></div></div>
+        <div class="balkenZeile"><div class="balken" id="balken" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-labelledby="lTitel"><div id="fuellung"></div></div><output id="prozent">0 %</output></div>
+        <p id="lText"></p>
+      </section>
+
+      <section class="karte hilfe" aria-labelledby="ueHilfe">
+        <h2 id="ueHilfe" data-t="ueHilfe">Gut zu wissen</h2>
+        <details><summary data-t="h1">Bleibt Krümels Fortschritt erhalten?</summary>
+          <p data-t="h1t">Bei „Einstellungen behalten“ ja. Bei „Alles neu“ holt KrümelOS den letzten Stand von der SD-Karte zurück. Dafür vorher am Gerät die Einstellungen öffnen und mit ESC verlassen, und die Karte beim ersten Start stecken lassen. WLAN-Zugänge und das Web-Kennwort werden dabei nicht zurückgeholt.</p></details>
+        <details><summary data-t="h2">Ich nutze den Launcher. Was nun?</summary>
+          <p data-t="h2t">Diese Seite würde den Launcher ersetzen. Möchtest du ihn behalten, installiere die Launcher-Datei von der <a href="https://github.com/AndiBcool/KruemelOS/releases" target="_blank" rel="noopener">Release-Seite</a> über die SD-Karte.</p></details>
+        <details id="hKlappt"><summary data-t="h3">Der Cardputer wird nicht gefunden</summary>
+          <p data-t="h3t">Schließe andere Programme, die den Anschluss benutzen, und probiere ein anderes Kabel. Hilft das nicht: Cardputer ausschalten, Taste G0 gedrückt halten, USB einstecken, G0 loslassen und noch einmal verbinden. Nach der Installation einmal aus- und wieder einschalten.</p></details>
+        <details><summary data-t="h4">Technisches Protokoll</summary><pre id="protokoll" tabindex="0"></pre></details>
+      </section>
+    </div>
+  </div>
+</main>
+
+<footer>
+  <p><span data-t="fuss1">KrümelOS ist ein privates Projekt und kein offizielles Produkt von M5Stack.</span></p>
+  <p data-t="fuss2">Geflasht wird direkt von deinem Browser aus, deine Gerätedaten werden nicht übertragen. Flash-Bibliothek: esptool-js von Espressif (Apache-2.0), geladen über jsDelivr.</p>
+</footer>
+<script src="szene.js"></script>
+<script type="module" src="flasher.js"></script>
+</body>
+</html>
