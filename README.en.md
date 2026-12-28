@@ -41,7 +41,7 @@ The pictures are drawn on a PC with the same drawing commands the firmware uses 
 
 ## Second screen (optional)
 
-An ESP32-S3 touch display (LCDWiki ES3C35P) shows menus, GPS, chat and music in a large view and controls the Cardputer by touch. Its firmware is in [KruemelOS-Display](https://github.com/AndiBcool/KruemelOS-Display). Turn it on in the ESP-NOW menu of the Cardputer.
+An ESP32-S3 touch display (LCDWiki ES3C35P) shows menus, GPS, chat and music in a large view and controls the Cardputer by touch. The display firmware **will follow later**. Turn it on in the ESP-NOW menu of the Cardputer.
 
 **Why the display sometimes shows "Paused":** the radio link to the display uses about 55 KB of memory, and the Cardputer ADV has no extra memory (PSRAM). Wi-Fi, ESP-NOW and Bluetooth also share one radio. So the display pauses during
 

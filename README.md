@@ -30,7 +30,7 @@
 ## Zweitbildschirm (optional)
 
 Ein ESP32-S3-Touchdisplay (LCDWiki ES3C35P) zeigt Menüs, GPS, Chat und Musik groß an und bedient den Cardputer per Finger.
-Die Firmware dafür liegt in [KruemelOS-Display](https://github.com/AndiBcool/KruemelOS-Display),
+Die Firmware für das Display **folgt später**,
 eingeschaltet wird er am Cardputer unter „ESP-NOW“ > „Zweitbildschirm“.
 
 **Warum das Display manchmal „Pause“ zeigt:** Der Funk zum Display belegt rund 55 KB Arbeitsspeicher, und der Cardputer ADV
