@@ -1859,7 +1859,7 @@ static const char *rolleErklaerung(int r) {
     case 1:  return T("Empfängt, funkt nichts weiter", "Receives, never relays");
     case 2:  return T("Meldet sich nicht von selbst", "Stays quiet, no beacons");
     case 3:  return T("Sendet Position alle 2 Min", "Sends position every 2 min");
-    case 4:  return T("Sendet alle 5 Min \"verloren\"", "Sends \"I'm lost\" every 5 min");
+    case 4:  return T("Sendet alle 5 Min \"verloren\"", "Sends \"lost\" every 5 min");
     default: return T("Standard, funkt weiter", "Default, relays packets");
   }
 }

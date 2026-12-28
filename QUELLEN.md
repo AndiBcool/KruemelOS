@@ -22,7 +22,7 @@ anderen Open-Source-Projekten oder beruhen auf deren Daten. Hier steht, was wohe
 
 | Quelle | Was | Wo | Lizenz |
 |---|---|---|---|
-| [mp3-player-winamp-cardputer-adv](https://github.com/AndyAiCardputer/mp3-player-winamp-cardputer-adv) | Vorbild für den Musikplayer im Winamp-Stil (Ausgabe über ES8311) | `src/mp3.h` | MIT |
+| [mp3-player-winamp-cardputer-adv](https://github.com/AndyAiCardputer/mp3-player-winamp-cardputer-adv) | Vorbild für den Musikplayer im Winamp-Stil (Ausgabe über ES8311). Copyright (c) 2025 AndyAiCardputer, Original [M5Mp3](https://github.com/VolosR/M5Mp3) Copyright (c) VolosR | `src/mp3.h` | MIT |
 | [orlp/ed25519](https://github.com/orlp/ed25519) (über [MeshCore](https://github.com/meshcore-dev/MeshCore) `lib/ed25519`) | Ed25519-Signaturen, unverändert | `lib/ed25519/` | zlib |
 | ebenda, `key_exchange.c` | Montgomery-Leiter für X25519 (Meshtastic-PKI) | `lib/ed25519/x25519.c` | zlib |
 
@@ -46,10 +46,12 @@ Von dort wurde kein Code übernommen.
 ## 4. Protokolle und Vorbilder (selbst umgesetzt)
 
 - [Meshtastic](https://github.com/meshtastic/firmware) (GPL-3.0): Funkparameter, Paketaufbau,
-  Verschlüsselung und PKI-Direktnachrichten nach `CryptoEngine.cpp` / `Router.cpp` und den `.proto`-Dateien.
+  Verschlüsselung und PKI-Direktnachrichten sind passend zum Protokoll selbst geschrieben (Verschlüsselung mit mbedTLS).
+  Die Quelltexte `CryptoEngine.cpp`, `Router.cpp` und die `.proto`-Dateien dienten zum Nachschlagen des Formats.
 - [MeshCore](https://github.com/meshcore-dev/MeshCore) (MIT): Funkparameter, Adverts, Kanäle, Direktnachrichten.
-- [Unleashed-Firmware](https://github.com/DarkFlippers/unleashed-firmware) (GPL-3.0): Ablauf und
-  Standardwerte beim Auslesen von Bankkarten (`emv_poller_i.c`), für „Card Check“.
+- „Card Check“: üblicher Ablauf nach den öffentlichen EMV-Spezifikationen (Book 1, Book 3, Contactless Book B).
+  Bis Version 1.1 stammten die Standardwerte der Abfrage aus der
+  [Unleashed-Firmware](https://github.com/DarkFlippers/unleashed-firmware) (GPL-3.0), sie sind seitdem durch eigene ersetzt.
 - [SpacehuhnTech DeauthDetector](https://github.com/SpacehuhnTech/DeauthDetector) (MIT): Vorbild für den Deauth-Wächter.
 - [WiGLE CSV-Format 1.6](https://api.wigle.net/csvFormat.html): Format der Wardriving-Dateien.
 - RFC 7748: X25519-Testwerte für den Selbsttest.

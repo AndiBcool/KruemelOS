@@ -107,7 +107,7 @@ public:
   //   1 Client Mute   - funkt NICHTS weiter
   //   2 Client Hidden - meldet sich nicht von selbst, leitet nur eigenen Kanal weiter
   //   3 Tracker       - sendet regelmaessig die GPS-Position (alle 2 Minuten)
-  //   4 Lost & Found  - sendet alle 5 Minuten "I'm lost!" mit Position als Text
+  //   4 Lost & Found  - sendet alle 5 Minuten einen Hilfe-Text mit Position
   uint8_t rolle = 0;
   static const int ROLLEN = 5;
   static const char *rolleName(int r) {
@@ -524,14 +524,10 @@ private:
     return false;
   }
 
-  // Hops fuer eine Antwort (RoutingModule::getHopLimitForResponse).
+  // Hops fuer eine Antwort: der Hinweg plus ein Sprung Reserve, mindestens der Standard 3.
   static uint8_t mtAntwortHops(uint8_t flags) {
-    const int hs = flags >> 5, hl = flags & 7;
-    if (hs == 0 || hl > hs) return 3;
-    const int benutzt = hs - hl;
-    if (benutzt > 3) return benutzt;
-    if (benutzt + 2 < 3) return benutzt + 2;
-    return 3;
+    const int gestartet = flags >> 5, uebrig = flags & 7;
+    return (uint8_t)constrain(gestartet - uebrig + 1, 3, 7);
   }
 
   // Entscheidet bei jedem gehoerten Paket, ob wir es (spaeter) weiterfunken.
@@ -615,16 +611,16 @@ private:
     d[dl++] = 0x12; d[dl++] = (uint8_t)pl; memcpy(d + dl, p, pl); dl += pl;
     return meshtasticPaket(d, dl);
   }
-  // Lost & Found: Text wie PositionModule::sendLostAndFoundText (\a = Klingel beim Empfaenger).
+  // Lost & Found: eigener Hinweistext mit Position (\a = Klingel beim Empfaenger).
   bool meshtasticVerloren() {
     char t[64];
-    snprintf(t, sizeof t, "\xF0\x9F\x9A\xA8I'm lost! Lat / Lon: %f, %f\a", meinLat, meinLon);
+    snprintf(t, sizeof t, "Lost device, please help! Position: %.5f, %.5f\a", meinLat, meinLon);
     const size_t tl = strlen(t);
     uint8_t d[80]; size_t dl = 0;
     d[dl++] = 0x08; d[dl++] = 0x01; d[dl++] = 0x12; d[dl++] = (uint8_t)tl;
     memcpy(d + dl, t, tl); dl += tl;
     const bool ok = meshtasticPaket(d, dl);
-    if (ok) merken(String("> I'm lost! ") + String(meinLat, 5) + ", " + String(meinLon, 5));
+    if (ok) merken(String("> Lost device: ") + String(meinLat, 5) + ", " + String(meinLon, 5));
     return ok;
   }
 

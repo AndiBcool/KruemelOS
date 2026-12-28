@@ -1,0 +1,92 @@
+# KrümelOS
+
+[Deutsch](README.md) · **English**
+
+![KrümelOS – Pocket-Sized Power: Krümel the guinea pig with a Cardputer ADV](docs/bilder/titelbild.png)
+
+**KrümelOS** is custom firmware for the **M5Stack Cardputer ADV**: radio and diagnostic tools (Wi-Fi, BLE, NFC, IR and sub-GHz), **LoRa messaging**, a file server and a guinea pig companion called Krümel ("crumb"), all with a user interface that is easy to read. It is a private **learning and hobby project**.
+
+The whole interface can be switched to English (Settings → Language). Only Krümel's speech bubbles stay German.
+
+## Features
+
+| Area | What it does |
+|---|---|
+| **Wi-Fi** | Find and join networks, Wi-Fi analysis (channels, signal strength), deauth detector, find devices on the network, wardriving with WiGLE export |
+| **Bluetooth** | Find devices, tracker finder (AirTag and others), skimmer and Flipper detection, BLE keyboard and BLE remote, Bluetooth wardriving |
+| **GPS** | Position, satellites with sky view, compass, "back home" (arrow and distance to saved places), tracks as GPX |
+| **Clock** | Time (set by Wi-Fi or GPS), alarm, world clock |
+| **LoRa** | Text chat with public and private channels, device list and radar |
+| **ESP-NOW** | Chat and scanner directly between ESP32 devices, no Wi-Fi router needed |
+| **NFC** | Read cards (NFC-A), "Card info" page, Card Check. Dump, write, clone and emulate NTAG stickers (tested on the device with NTAG 215). Detect NFC-B, NFC-F (FeliCa) and NFC-V (ISO 15693); these three are not yet tested with real cards |
+| **Sub-GHz (CC1101)** | Signal strength, scanner, record and send, play files from the SD card (315/433/868 MHz) |
+| **Infrared** | Remote control files in Flipper format, learn codes (with Unit IR), "All TVs off" |
+| **Music** | MP3, WAV and FLAC from the SD card, over the speaker or headphones |
+| **Audio Lab** | Analyzer, frequency detector, DTMF decoder, Morse (slow), clap light, WAV recorder |
+| **Spirit level** | Uses the built-in motion sensor (BMI270) |
+| **Buddy** | Krümel the guinea pig: feeding, petting, levels, trophies, a secret room with a game, finds and a diary. Krümel is happy about every device and network you find. |
+| **Notes** | Type texts and save them to the SD card |
+| **SD card** | Browse files, transfer files in the browser (Wi-Fi or own hotspot), use as a USB drive on a PC |
+| **Settings** | German/English, brightness, large or huge font, colors, three menu styles, sound, firmware update from the SD card |
+
+## Screenshots
+
+| | |
+|:---:|:---:|
+| <img src="docs/bilder/menue_en.png" width="360"><br>**Main menu** – one large field per function. Browse with the arrow keys, open with Enter. | <img src="docs/bilder/menue_kacheln_en.png" width="360"><br>**Tile menu** – alternative style: icon on the left, name on the right, selection in yellow. |
+| <img src="docs/bilder/buddy_en.png" width="360"><br>**Buddy page** – Krümel in his room, with level, experience, hunger and mood. | <img src="docs/bilder/geheimraum_en.png" width="360"><br>**Secret room** – from level 4: the cucumber game, finds and the diary. |
+| <img src="docs/bilder/musik_en.png" width="360"><br>**Music player** – plays MP3, WAV and FLAC from the `/Musik` folder on the SD card. | <img src="docs/bilder/einstellungen_en.png" width="360"><br>**Settings** – setting on the left, value on the right. Yellow = on, gray = off. |
+
+The pictures are drawn on a PC with the same drawing commands the firmware uses (`python werkzeuge/bildschirme.py`, needs `pillow` and `qrcode`).
+
+## Second screen (optional)
+
+An ESP32-S3 touch display (LCDWiki ES3C35P) shows menus, GPS, chat and music in a large view and controls the Cardputer by touch. Its firmware is in [KruemelOS-Display](https://github.com/AndiBcool/KruemelOS-Display). Turn it on in the ESP-NOW menu of the Cardputer.
+
+**Why the display sometimes shows "Paused":** the radio link to the display uses about 55 KB of memory, and the Cardputer ADV has no extra memory (PSRAM). Wi-Fi, ESP-NOW and Bluetooth also share one radio. So the display pauses during
+
+- **Bluetooth** (needs at least 80 KB of free memory to start),
+- Wi-Fi scans, wardriving, the deauth detector, the device's own hotspot, and ESP-NOW chat and scanner,
+- USB drive mode,
+- music, if memory runs short (most likely with FLAC).
+
+Afterwards it reconnects by itself. With a cable on the Grove port there is no radio link to the display, so it should keep running during Bluetooth too. Cable mode is built in but not yet tested on the device.
+
+## Scope and use
+
+All radio and security functions are meant for **authorized tests on your own hardware and networks** and for **learning**. Some transmit functions may be restricted by law, depending on your country.
+
+## Hardware
+
+- M5Stack Cardputer ADV (ESP32-S3, 8 MB flash, ST7789V2 240×135, TCA8418 keyboard, ES8311 audio, BMI270)
+- Caps (plugged in on top, one at a time): **LoRa-1262** (SX1262 + GNSS) and **CC1101 & NFC**. Turn the device off before changing the cap.
+- Grove modules on the **Grove port of the Cardputer** (switch set to 5VOUT), not on the cap:
+  - **M5Stack Unit GPS v1.1** – GPS without the LoRa cap (data line G1/G2 is detected automatically)
+  - **M5Stack Unit IR** – receiver for learning remote control codes (IR_RX on G1); sending uses the built-in IR LED (G44)
+
+## Build
+
+- **PlatformIO** (Arduino-ESP32 2.0.17, M5GFX), environment `cardputer-adv`
+- `pio run -e cardputer-adv` builds, `pio run -e cardputer-adv -t upload` flashes
+
+## Folders
+
+- `src/` – firmware source code (comments are in German)
+- `lib/` – Ed25519/X25519 and the audio decoders
+- `ui/` – UI templates and specification
+- `sd_vorlagen/` – files for the SD card (IR codes from Flipper-IRDB, NFC template)
+- `werkzeuge/` – helper scripts (sprite conversion, screenshots)
+- `docs/bilder/` – pictures for this page
+
+## License
+
+- **Code:** MIT license, see [`LICENSE`](LICENSE).
+- **Krümel artwork** (character, sprites, animations): separate license, may only be used together with this firmware or other software by the author. See [`LIZENZ-KRUEMEL.md`](LIZENZ-KRUEMEL.md).
+- **Title picture** (`docs/bilder/titelbild.png`): made with ChatGPT and edited, not covered by the Krümel license.
+- **Third-party parts** (libraries, data) keep their own licenses. See [`QUELLEN.md`](QUELLEN.md).
+
+KrümelOS is a private project and **not an official M5Stack product**.
+
+## Status
+
+In development.

@@ -216,9 +216,24 @@ public:
       if (klonStart) { klonSeiten = klonT2T(p); klonStart = false; klonFertig = true; meldung = ""; wechsel = true; }
       if (ccStart) {
         // detect() hat die Karte schon angehalten (HALT) -> fuer die APDUs neu wecken.
-        uint16_t a = 0;
-        if (selektiert || (nfc_a.wakeup(a) && nfc_a.select(p))) kartePruefen();
-        else { ccLoeschen(); ccFehler = T("Karte nicht ansprechbar", "Card not responding"); }
+        // Geht unterwegs eine Antwort verloren (Karte bewegt), bis zu 3-mal von selbst neu versuchen.
+        // Hat die Karte klar geantwortet, aber abgelehnt, bringt Wiederholen nichts.
+        const uint32_t t0 = millis();
+        bool wach = selektiert;
+        int versuch = 0;
+        do {
+          if (versuch) { nfc_a.deactivate(); delay(5); wach = false; }
+          uint16_t a = 0;
+          for (int i = 0; i < 3 && !wach; i++) { wach = nfc_a.wakeup(a) && nfc_a.select(p); if (!wach) { unit.nfcaHlt(); delay(5); } }
+          if (!wach) { ccLoeschen(); ccFehler = T("Karte nicht ansprechbar", "Card not responding"); break; }
+          ccGestoert = false;
+          if (auto *iso = nfc_a.isoDEP()) {    // Wartezeit laut Karte plus etwas Luft
+            auto cfg = iso->config(); cfg.fwt_ms += 20; iso->config(cfg);
+          }
+          kartePruefen();
+        } while (!ccEnde4.length() && ccGestoert && ++versuch < 3);
+        Serial.printf("[CARD] %s, %u Wiederholungen, %lu ms\n", ccEnde4.length() ? "gelesen" : "nicht gelesen",
+                      (unsigned)versuch, (unsigned long)(millis() - t0));
         ccStart = false; ccFertig = true; meldung = ""; wechsel = true;
       }
       if (schreibStart) { schreibErg = ndefSchreiben(p); schreibStart = false; schreibFertig = true; meldung = ""; wechsel = true; }
@@ -409,19 +424,18 @@ public:
 
 private:
   // ===== Card Check (EMV kontaktlos, nur lesen) =====
-  // Ablauf und Standardwerte nach Flipper (Unleashed-Firmware,
-  // lib/nfc/protocols/emv/emv_poller_i.c): SELECT PPSE -> SELECT AID ->
-  // GET PROCESSING OPTIONS (PDOL mit Standardwerten) -> READ RECORD laut AFL.
-  // Abweichend: Land 0276 (DE) und Waehrung 0978 (EUR) statt 0124.
+  // Normaler EMV-Ablauf (EMV Book 1 und 3, EMV Contactless Book B): SELECT PPSE -> SELECT AID ->
+  // GET PROCESSING OPTIONS (mit den Angaben, die die Karte verlangt) -> READ RECORD laut AFL.
+  bool ccGestoert = false;                  // eine Antwort ging verloren (Funk), nicht: Karte lehnt ab
   bool apdu(const uint8_t *cmd, uint16_t n, uint8_t *rx, uint16_t &rxN) {
     auto *iso = nfc_a.isoDEP();
     if (!iso) return false;
     const uint16_t kap = rxN;
-    if (!iso->transceiveAPDU(rx, rxN, cmd, n) || rxN < 2) return false;
+    if (!iso->transceiveAPDU(rx, rxN, cmd, n) || rxN < 2) { ccGestoert = true; return false; }
     if (rx[rxN - 2] == 0x61) {                         // weitere Daten: GET RESPONSE
       const uint8_t gr[5] = { 0x00, 0xC0, 0x00, 0x00, rx[rxN - 1] };
       rxN = kap;
-      if (!iso->transceiveAPDU(rx, rxN, gr, 5) || rxN < 2) return false;
+      if (!iso->transceiveAPDU(rx, rxN, gr, 5) || rxN < 2) { ccGestoert = true; return false; }
     }
     return rx[rxN - 2] == 0x90 && rx[rxN - 1] == 0x00;
   }
@@ -541,14 +555,27 @@ private:
     // 3) GET PROCESSING OPTIONS: PDOL mit Standardwerten fuellen
     uint8_t pd[48]; size_t pdN = 0;
     if (tlvFinde(rx, rxN - 2, 0x9F38, v, vl)) {
+      // Angaben des Lesegeraets, je nach Bedeutung des Felds gewaehlt. Alles andere bleibt Null.
       struct W { uint16_t tag; uint8_t n; uint8_t b[6]; };
-      static const W WERTE[] = {
-        {0x9F59,3,{0xC8,0x80,0x00}}, {0x9F5A,1,{0x00}}, {0x9F58,1,{0x01}},
-        {0x9F66,4,{0x79,0x00,0x40,0x80}}, {0x9F40,4,{0x79,0x00,0x40,0x80}},
-        {0x9F02,6,{0x00,0x00,0x00,0x10,0x00,0x00}}, {0x9F03,6,{0}},
-        {0x9F1A,2,{0x02,0x76}}, {0x5F2A,2,{0x09,0x78}}, {0x95,5,{0}},
-        {0x9A,3,{0x19,0x01,0x01}}, {0x9C,1,{0x00}}, {0x9F37,4,{0x82,0x3D,0xDE,0x7A}},
+      W werte[] = {
+        {0x9F66,4,{0x26,0x00,0x00,0x00}},              // Terminal: EMV-Modus, PIN oder Unterschrift. Keine
+                                                       // Online-Pruefsumme verlangen, das kostet nur Zeit
+        {0x9F35,1,{0x22}},                             // Terminalart: Haendler, bedient, online und offline
+        {0x9F02,6,{0x00,0x00,0x00,0x00,0x00,0x01}},    // Betrag 0,01 (es wird nichts gebucht)
+        {0x9F1A,2,{0x02,0x76}},                        // Land: Deutschland (ISO 3166: 276)
+        {0x5F2A,2,{0x09,0x78}},                        // Waehrung: Euro (ISO 4217: 978)
+        {0x9A,3,{0x26,0x01,0x01}},                     // Datum JJMMTT, unten durch heute ersetzt
+        {0x9F37,4,{0}},                                // Zufallszahl, unten gefuellt
       };
+      for (W &w : werte) {
+        if (w.tag == 0x9F37) esp_fill_random(w.b, 4);
+        const time_t jetzt = time(nullptr);
+        tm z;
+        if (w.tag == 0x9A && jetzt > 1700000000 && localtime_r(&jetzt, &z)) {
+          const auto bcd = [](int x) { return (uint8_t)((x / 10 % 10) << 4 | x % 10); };
+          w.b[0] = bcd(z.tm_year % 100); w.b[1] = bcd(z.tm_mon + 1); w.b[2] = bcd(z.tm_mday);
+        }
+      }
       size_t i = 0;
       while (i < vl) {
         uint16_t tag = v[i++];
@@ -557,7 +584,7 @@ private:
         const uint8_t len = v[i++];
         if (pdN + len > sizeof pd) { pdN = 0; break; }
         memset(pd + pdN, 0, len);                      // Unbekanntes = Nullen
-        for (auto &w : WERTE) if (w.tag == tag) { memcpy(pd + pdN, w.b, len < w.n ? len : w.n); break; }
+        for (auto &w : werte) if (w.tag == tag) { memcpy(pd + pdN, w.b, len < w.n ? len : w.n); break; }
         pdN += len;
       }
     }

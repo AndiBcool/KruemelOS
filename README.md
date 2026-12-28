@@ -1,5 +1,7 @@
 # KrümelOS
 
+**Deutsch** · [English](README.en.md)
+
 ![KrümelOS – Pocket-Sized Power: Meerschweinchen Krümel mit einem Cardputer ADV](docs/bilder/titelbild.png)
 
 **KrümelOS** ist eine eigene Firmware für den **M5Stack Cardputer ADV**: Funk- und Diagnose-Tools (WLAN-/BLE-/NFC-/IR-/Sub-GHz-Scan & -Test), **LoRa-Messaging**, Datei-Server und ein Meerschweinchen-Buddy („Krümel") — mit gut lesbarer UI. Privates **Lern- und Hobbyprojekt**.
