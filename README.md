@@ -8,6 +8,10 @@
 
 ## Schnellstart
 
+**Am einfachsten im Browser:** [Web-Flasher öffnen](https://andibcool.github.io/KruemelOS/) (Chrome oder Edge am Computer), Cardputer ADV per USB anstecken, installieren. Ein vorhandener Launcher wird dabei ersetzt.
+
+Oder von Hand:
+
 1. **Datei holen:** beim [neuesten Release](https://github.com/AndiBcool/KruemelOS/releases/latest) herunterladen.
 2. **Installieren**, je nachdem, was auf dem Cardputer läuft:
    - **Mit Launcher (bmorcelli):** `KruemelOS_v…_launcher.bin` auf die SD-Karte kopieren und im Launcher über „SD“ installieren. Der Launcher bleibt erhalten.
@@ -103,7 +107,7 @@ Alle Funk- und Sicherheitsfunktionen sind für **autorisierte Tests an eigener H
 - `ui/` – UI-Vorlagen & Spezifikation (`UI-SPEC.md`, Mockups, Icons)
 - `sd_vorlagen/` – Dateien für die SD-Karte (IR-Codes aus Flipper-IRDB, NFC-Vorlage)
 - `werkzeuge/` – Hilfsskripte (Umwandlung der Krümel-Sprites, Bildschirmfotos für die README)
-- `webflasher/` – Webseite zum Installieren im Browser (noch nicht online). Das Voll-Image aus dem Release gehört nach `webflasher/firmware/`.
+- `webflasher/` – Webseite zum Installieren im Browser ([online](https://andibcool.github.io/KruemelOS/)). Das Voll-Image aus dem Release gehört nach `webflasher/firmware/`.
 - `docs/bilder/` – Bildschirmfotos für diese Seite
 - `platformio.ini` – Build-Konfiguration
 

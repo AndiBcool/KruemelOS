@@ -10,6 +10,10 @@ The whole interface can be switched to English (Settings → Language). Only Kr�
 
 ## Quick start
 
+**Easiest, in the browser:** [open the web flasher](https://andibcool.github.io/KruemelOS/) (Chrome or Edge on a computer), connect the Cardputer ADV by USB and install. An existing Launcher will be replaced.
+
+Or by hand:
+
 1. **Get the file** from the [latest release](https://github.com/AndiBcool/KruemelOS/releases/latest).
 2. **Install it**, depending on what runs on your Cardputer:
    - **With the Launcher (bmorcelli):** copy `KruemelOS_v…_launcher.bin` to the SD card and install it in the Launcher under “SD”. The Launcher stays in place.
@@ -88,7 +92,7 @@ All radio and security functions are meant for **authorized tests on your own ha
 - `ui/` – UI templates and specification
 - `sd_vorlagen/` – files for the SD card (IR codes from Flipper-IRDB, NFC template)
 - `werkzeuge/` – helper scripts (sprite conversion, screenshots)
-- `webflasher/` – web page for installing from the browser (not online yet). Put the full image from the release into `webflasher/firmware/`.
+- `webflasher/` – web page for installing from the browser ([online](https://andibcool.github.io/KruemelOS/)). Put the full image from the release into `webflasher/firmware/`.
 - `docs/bilder/` – pictures for this page
 
 ## License
