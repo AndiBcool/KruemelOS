@@ -15,7 +15,7 @@ const EN = {
   h2: 'I use the launcher. What now?', h2t: 'This page would replace the launcher. To keep it, install the launcher file from the <a href="https://github.com/AndiBcool/KruemelOS/releases" target="_blank" rel="noopener">release page</a> using the SD card.',
   h3: 'The Cardputer is not found', h3t: 'Close other programs that use the port and try another cable. If that does not help: turn the Cardputer off, hold G0, plug in USB, release G0 and connect again. After installing, turn it off and on once.',
   h4: 'Technical log', fuss1: 'KrümelOS is a private project and not an official M5Stack product.',
-  fuss2: 'Flashing runs directly from your browser, your device data is not transmitted. Flash library: esptool-js by Espressif (Apache-2.0), loaded from jsDelivr.',
+  fuss2: 'Flashing runs directly from your browser, your device data is not transmitted. Flash library: esptool-js by Espressif (Apache-2.0).',
 };
 const DE = {};
 document.querySelectorAll('[data-t]').forEach(e => DE[e.dataset.t] = e.innerHTML);
