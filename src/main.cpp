@@ -38,7 +38,7 @@
 #include "einstsicherung.h"
 #include <Update.h>
 #define FW_NAME    "KrümelOS"       // Name der Firmware (Systemseite, GPX/WiGLE-Kennung als KruemelOS)
-#define FW_VERSION "1.1"            // bei jedem veroeffentlichten Stand erhoehen (spaeter: GitHub-Abgleich)
+#define FW_VERSION "1.2"            // bei jedem veroeffentlichten Stand erhoehen (spaeter: GitHub-Abgleich)
 static void einstellungenAufSd();
 #include "dtmf.h"
 #include "geraeusch.h"
