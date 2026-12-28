@@ -6,6 +6,18 @@
 
 **KrümelOS** ist eine eigene Firmware für den **M5Stack Cardputer ADV**: Funk- und Diagnose-Tools (WLAN-/BLE-/NFC-/IR-/Sub-GHz-Scan & -Test), **LoRa-Messaging**, Datei-Server und ein Meerschweinchen-Buddy („Krümel") — mit gut lesbarer UI. Privates **Lern- und Hobbyprojekt**.
 
+## Schnellstart
+
+1. **Datei holen:** beim [neuesten Release](https://github.com/AndiBcool/KruemelOS/releases/latest) herunterladen.
+2. **Installieren**, je nachdem, was auf dem Cardputer läuft:
+   - **Mit Launcher (bmorcelli):** `KruemelOS_v…_launcher.bin` auf die SD-Karte kopieren und im Launcher über „SD“ installieren. Der Launcher bleibt erhalten.
+   - **Ohne Launcher:** `KruemelOS_v…_vollimage.bin` per USB ab Adresse `0x0` flashen. Das ersetzt die bisherige Firmware und leert den internen Speicher.
+   - **KrümelOS läuft schon direkt:** die `launcher.bin` als einzige `.bin` in den Ordner `/update` der SD-Karte legen, dann Einstellungen > System öffnen und U drücken.
+3. **SD-Karte einstecken:** Darauf werden auch Einstellungen und Krümels Fortschritt gesichert.
+4. **Loslegen:** mit den Pfeiltasten blättern, mit Enter öffnen, mit ESC zurück. Die Sprache lässt sich in den Einstellungen umstellen.
+
+Vor einem Update die Hinweise beim Release lesen, dort steht, wie Krümels Stand erhalten bleibt.
+
 ## Funktionen
 
 | Bereich | Was es kann |

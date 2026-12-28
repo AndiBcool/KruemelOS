@@ -8,6 +8,18 @@
 
 The whole interface can be switched to English (Settings → Language). Only Krümel's speech bubbles stay German.
 
+## Quick start
+
+1. **Get the file** from the [latest release](https://github.com/AndiBcool/KruemelOS/releases/latest).
+2. **Install it**, depending on what runs on your Cardputer:
+   - **With the Launcher (bmorcelli):** copy `KruemelOS_v…_launcher.bin` to the SD card and install it in the Launcher under “SD”. The Launcher stays in place.
+   - **Without the Launcher:** flash `KruemelOS_v…_vollimage.bin` by USB to address `0x0`. This replaces the current firmware and clears the internal memory.
+   - **KrümelOS already runs on its own:** put `launcher.bin` into the `/update` folder of the SD card (as the only `.bin` there), open Settings > System and press U.
+3. **Insert an SD card:** settings and Krümel's progress are backed up there too.
+4. **Go:** browse with the arrow keys, open with Enter, go back with ESC. You can change the language in Settings.
+
+Before updating, read the notes on the release page. They explain how to keep Krümel's progress.
+
 ## Features
 
 | Area | What it does |

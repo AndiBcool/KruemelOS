@@ -51,8 +51,6 @@ Von dort wurde kein Code übernommen.
   Die Quelltexte `CryptoEngine.cpp`, `Router.cpp` und die `.proto`-Dateien dienten zum Nachschlagen des Formats.
 - [MeshCore](https://github.com/meshcore-dev/MeshCore) (MIT): Funkparameter, Adverts, Kanäle, Direktnachrichten.
 - „Card Check“: üblicher Ablauf nach den öffentlichen EMV-Spezifikationen (Book 1, Book 3, Contactless Book B).
-  Bis Version 1.1 stammten die Standardwerte der Abfrage aus der
-  [Unleashed-Firmware](https://github.com/DarkFlippers/unleashed-firmware) (GPL-3.0), sie sind seitdem durch eigene ersetzt.
 - [SpacehuhnTech DeauthDetector](https://github.com/SpacehuhnTech/DeauthDetector) (MIT): Vorbild für den Deauth-Wächter.
 - [WiGLE CSV-Format 1.6](https://api.wigle.net/csvFormat.html): Format der Wardriving-Dateien.
 - RFC 7748: X25519-Testwerte für den Selbsttest.

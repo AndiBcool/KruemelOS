@@ -3,7 +3,7 @@ Liest die Originale nur. Keine Skalierung, RGB565, Transparenz als Luecken.
 
 Format je Bildzeile: Anzahl Stuecke (1 Byte), dann je Stueck
   Luecke (1 Byte), Laenge (1 Byte), Pixel (2 Byte, hohes Byte zuerst).
-Aufruf: D:\\Claude-Projekte\\ki_venv\\Scripts\\python.exe werkzeuge\\kruemel_umwandeln.py
+Aufruf: python werkzeuge/kruemel_umwandeln.py
 """
 import json
 from pathlib import Path

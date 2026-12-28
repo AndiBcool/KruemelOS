@@ -1,0 +1,37 @@
+# Stellt webflasher/ als Webseite bereit. Das Voll-Image kommt aus dem passenden Release
+# und wird gegen die Pruefsumme in webflasher/firmware/versionen.json geprueft.
+name: Web-Flasher
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['webflasher/**']
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+jobs:
+  seite:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Firmware aus dem Release holen und pruefen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: webflasher
+        run: |
+          jq -r '.versionen[] | [.version, .datei, .sha256] | @tsv' firmware/versionen.json | while IFS=$'\t' read -r v datei summe; do
+            gh release download "v$v" -R "$GITHUB_REPOSITORY" -p "$(basename "$datei")" -D firmware
+            echo "$summe  $datei" | sha256sum -c -
+          done
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: webflasher
+      - id: pages
+        uses: actions/deploy-pages@v4
