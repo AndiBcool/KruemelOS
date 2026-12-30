@@ -86,9 +86,27 @@ const log = {
 };
 const warte = ms => new Promise(r => setTimeout(r, ms));
 
+// Cardputer nach der Installation neu starten. after('hard_reset') der Bibliothek gibt die
+// Reset-Leitung nur frei, ohne sie vorher zu ziehen: Der Bildschirm blieb dunkel.
+async function neuStarten(l, t) {
+  // Wurde der Lademodus mit der Taste G0 gestartet? Dann hilft nur der Watchdog (wie bei esptool).
+  let perTaste = false;
+  try { perTaste = !(await l.readReg(0x60004038) & 8) && !(await l.readReg(0x6000812C) & 1); } catch (e) { log.writeLine('Reset: ' + e); }
+  if (perTaste) {
+    await l.writeReg(0x600080B0, 0x50D83AA1);      // Schreibschutz auf
+    await l.writeReg(0x6000809C, 2000);            // Wartezeit
+    await l.writeReg(0x60008098, 0xD0000102);      // ganzen Chip zurücksetzen
+    await l.writeReg(0x600080B0, 0);
+    return warte(500);
+  }
+  await t.setDTR(false);                           // normal starten, nicht in den Lademodus
+  await t.setRTS(true); await warte(100);
+  await t.setRTS(false);
+}
+
 async function schliessen(neustart) {
   const l = lader, t = transport; lader = transport = anschluss = null;
-  try { if (l && neustart) await l.after('hard_reset'); } catch (e) { log.writeLine('Reset: ' + e); }
+  try { if (l && neustart) await neuStarten(l, t); } catch (e) { log.writeLine('Reset: ' + e); }
   try { if (t) await t.disconnect(); } catch (e) { log.writeLine('Trennen: ' + e); }
 }
 class Absage extends Error { constructor(f) { super(f()[0]); this.zeigen = f; } }
