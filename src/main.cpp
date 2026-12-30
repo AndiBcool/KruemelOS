@@ -959,11 +959,13 @@ static void textFeld(const String &inhalt) {
   String z[3];
   int n = 0;                           // aktuelle Zeile im Ringpuffer
   const String voll = inhalt + "_";
-  for (size_t i = 0; i < voll.length(); i++) {
-    const char ch = voll[i];
-    if (ch == '\n') { z[++n % sichtbar] = ""; continue; }
+  for (size_t i = 0; i < voll.length();) {
+    const size_t l = ((uint8_t)voll[i] == 0xC3 && i + 1 < voll.length()) ? 2 : 1;   // Umlaute bleiben ganz
+    const String ch = voll.substring(i, i + l);
+    i += l;
+    if (ch == "\n") { z[++n % sichtbar] = ""; continue; }
     const String neu = z[n % sichtbar] + ch;
-    if (textBreite(bild, s, neu.c_str()) > W - 16) { n++; z[n % sichtbar] = String(ch); }
+    if (textBreite(bild, s, neu.c_str()) > W - 16) { n++; z[n % sichtbar] = ch; }
     else z[n % sichtbar] = neu;
   }
   const int erste = max(0, n - sichtbar + 1);
@@ -3457,6 +3459,128 @@ static bool nfcInfo = false;              // Detailseite offen (Anzeige eingefro
 static int  nfcInfoAb = 0;
 static const int NFC_INFO_ZEILEN = 2;
 static bool nfcAndere() { return nfcModus >= NM_B; }
+static bool nfcInhalt = false;            // Seite "Inhalt" offen (eingefroren wie nfcInfo)
+static int  nfcInhaltAb = 0;
+struct NfcZeile { bool kopf; String text; };
+static std::vector<NfcZeile> nfcZeilen;
+static bool nfcSchreib = false;           // Eingabe "Beschreiben" offen
+static String nfcText, nfcTextMeldung;
+static const int NFC_TEXT_MAX = 240;
+static bool nfcPassZeigen = false;        // Seite "Inhalt": WLAN-Passwort eingeblendet
+static bool nfcWlan = false;              // "Beschreiben": WLAN-Aufkleber statt Text
+static bool nfcPassFeld = false, nfcOffenOk = false;
+static String nfcSsid, nfcPass;
+static bool nfcGespeichert = false;       // nfcPass stammt aus dem WLAN-Speicher: nur als Sternchen zeigen
+static void nfcWlanVergessen() { nfcSsid = nfcPass = ""; nfcGespeichert = nfcWlan = nfcPassFeld = nfcOffenOk = false; }
+
+// Text in Zeilen brechen: moeglichst am Leerzeichen, lange Links mitten im Wort.
+static void nfcUmbrechen(const String &s, bool hart = false) {   // hart: Leerzeichen zaehlen mit (Passwort)
+  String zeile;
+  for (size_t i = 0; i < s.length();) {
+    const size_t l = ((uint8_t)s[i] >= 0xC0 && i + 1 < s.length()) ? 2 : 1;   // Umlaute bleiben ganz
+    const String z = s.substring(i, i + l);
+    i += l;
+    if (z == "\n") { nfcZeilen.push_back({ false, zeile }); zeile = ""; continue; }
+    if (textBreite(bild, schrift(), (zeile + z).c_str()) > W - 18) {
+      const int leer = z == " " || hart ? -1 : zeile.lastIndexOf(' ');
+      const String rest = leer > 0 ? zeile.substring(leer + 1) : String("");
+      nfcZeilen.push_back({ false, leer > 0 ? zeile.substring(0, leer) : zeile });
+      zeile = rest;
+      if (z == " " && !hart) continue;
+    }
+    zeile += z;
+  }
+  if (zeile.length()) nfcZeilen.push_back({ false, zeile });
+}
+
+// Ergebnis von nfc.inhalt in Zeilen umsetzen und die Seite oeffnen.
+static void nfcInhaltZeilen() {
+  nfcZeilen.clear();
+  for (const auto &e : nfc.inhalt) {
+    const char *k = T("Unbekannte Daten", "Unknown data");
+    switch (e.art) {
+      case ndeftext::LINK:    k = "Link"; break;
+      case ndeftext::TELEFON: k = T("Telefon", "Phone"); break;
+      case ndeftext::MAIL:    k = T("E-Mail", "Email"); break;
+      case ndeftext::TEXT:    k = "Text"; break;
+      case ndeftext::WLAN:    k = T("WLAN-Zugang, Netzname", "Wi-Fi access, network name"); break;
+      case ndeftext::KONTAKT: k = T("Kontakt", "Contact"); break;
+      case ndeftext::APP:     k = "App"; break;
+      default: break;
+    }
+    nfcZeilen.push_back({ true, k });
+    nfcUmbrechen(e.wert.empty() ? String(T("(leer)", "(empty)")) : String(e.wert.c_str()));
+    if (e.art == ndeftext::WLAN) {
+      nfcZeilen.push_back({ true, T("Passwort", "Password") });
+      if (e.geheim.empty())   nfcUmbrechen(T("(ohne Passwort)", "(no password)"));
+      else if (nfcPassZeigen) nfcUmbrechen(e.geheim.c_str(), true);
+      else                    nfcUmbrechen("********");
+    }
+  }
+  const char *h = nfc.inhaltErg == 2  ? T("Rest unlesbar oder beschädigt", "Rest unreadable or damaged")
+                : nfc.inhaltErg == 0  ? T("Aufkleber ist leer.", "Sticker is empty.")
+                : nfc.inhaltErg == -1 ? T("Nur NTAG/Ultralight lesbar.", "Only NTAG/Ultralight readable.")
+                : nfc.inhaltErg == -2 ? T("Kein lesbarer Inhalt (kein NDEF).", "No readable content (no NDEF).")
+                : nfc.inhaltErg == -3 ? T("Lesen fehlgeschlagen. Ruhig auflegen und nochmal I.", "Read failed. Hold still and press I again.")
+                : nullptr;
+  if (h) nfcUmbrechen(h);
+}
+static void nfcInhaltZeigen() {
+  nfcPassZeigen = false; nfcInhaltAb = 0;
+  nfcInhaltZeilen();
+  nfcInhalt = true;
+}
+static bool nfcPassDa() {
+  for (const auto &e : nfc.inhalt) if (!e.geheim.empty()) return true;
+  return false;
+}
+
+static int nfcSichtbar() { return schriftWahl ? 3 : 4; }
+
+static void nfcInhaltSeite() {
+  const int n = nfcZeilen.size(), sicht = nfcSichtbar();
+  rahmen(T("Inhalt", "Content"), "", nfcPassDa() ? (nfcPassZeigen ? T("P Passwort verbergen   ESC", "P hide password   ESC") : T("P Passwort zeigen   ESC", "P show password   ESC"))
+         : n > sicht ? T("Hoch/Runter blättern   ESC", "Up/Down scroll   ESC") : T("ESC zurück", "ESC back"));
+  const int zeile = (H - KOPF - FUSS) / sicht;
+  for (int i = 0; i < sicht && nfcInhaltAb + i < n; i++) {
+    const NfcZeile &e = nfcZeilen[nfcInhaltAb + i];
+    const Schrift &s = e.kopf ? SCHRIFT_KLEIN : schrift();
+    textLinks(bild, s, e.text.c_str(), 8, KOPF + i * zeile + (zeile + s.gross) / 2, e.kopf ? farbe().info : farbe().text);
+  }
+  if (n > sicht) {
+    const int hoehe = H - KOPF - FUSS, b = max(10, hoehe * sicht / n);
+    bild.fillRect(W - 4, KOPF + (hoehe - b) * nfcInhaltAb / (n - sicht), 3, b, farbe().info);
+  }
+}
+
+// Netzname und Passwort fuer einen WLAN-Aufkleber.
+static void nfcWlanSeite() {
+  rahmen(T("WLAN-Aufkleber", "Wi-Fi sticker"), "", nfcTextMeldung.length() ? nfcTextMeldung.c_str()
+         : nfcPassFeld ? T("Enter schr.  Tab Text  Fn+ESC", "Enter write  Tab text  Fn+ESC")
+                       : T("Enter weiter  Tab Text  Fn+ESC", "Enter next  Tab text  Fn+ESC"));
+  auto feld = [](const char *name, String w, bool akt, int y) {
+    if (akt) w += "_";
+    while (w.length() > 1 && textBreite(bild, SCHRIFT_MITTEL, w.c_str()) > W - 16)
+      do w.remove(0, 1); while (w.length() && ((uint8_t)w[0] & 0xC0) == 0x80);   // Umlaute bleiben ganz
+    textLinks(bild, SCHRIFT_KLEIN, name, 8, y, akt ? farbe().wahl : farbe().info);
+    textLinks(bild, SCHRIFT_MITTEL, w.c_str(), 8, y + 20, farbe().text);
+  };
+  feld(T("Netzname", "Network name"), nfcSsid, !nfcPassFeld, 42);
+  feld(nfcGespeichert ? T("Passwort (gespeichert)", "Password (saved)") : T("Passwort", "Password"),
+       nfcGespeichert ? String("********") : nfcPass, nfcPassFeld, 86);
+}
+
+static void nfcSchreibSeite() {
+  if (nfcWlan) { nfcWlanSeite(); return; }
+  char pos[12];
+  snprintf(pos, sizeof pos, "%d/%d", (int)nfcText.length(), NFC_TEXT_MAX);
+  rahmen(T("Schreiben", "Write"), pos, nfcTextMeldung.length() ? nfcTextMeldung.c_str()
+         : T("Enter schr.  Tab WLAN  Fn+ESC", "Enter write  Tab Wi-Fi  Fn+ESC"));
+  if (nfcText.length()) { textFeld(nfcText); return; }
+  textLinks(bild, SCHRIFT_MITTEL, T("Link oder Text_", "Link or text_"), 8, 50, farbe().info);
+  textUmbruch(SCHRIFT_KLEIN, T("Beispiele: www.beispiel.de, tel:0123456, mailto:name@beispiel.de",
+                              "Examples: www.example.com, tel:0123456, mailto:name@example.com"), 8, 74, farbe().info);
+}
 
 // Alle Karteninfos: Bezeichnung klein, Wert gross darunter, 2 je Seite (lesbar).
 static void nfcInfoSeite() {
@@ -3542,6 +3666,8 @@ static void nfcSeite() {
     liste(NFC_MENU_N, nfcMenuWahl, nfcMenuName, nullptr, IC_NFC);
     return;
   }
+  if (nfcSchreib) { nfcSchreibSeite(); return; }
+  if (nfcInhalt) { nfcInhaltSeite(); return; }
   if (nfcInfo) { nfcInfoSeite(); return; }
   if (nfcAndere()) { nfcAndereSeite(); return; }
   // Card Check: eigene Bankkarte - nur Netz, Name, letzte 4 Ziffern, Ablauf.
@@ -3584,7 +3710,7 @@ static void nfcSeite() {
     textLinks(bild, SCHRIFT_MITTEL, T("Dump aus Datei", "Dump from file"), 8, 44, farbe().wahl);
     textLinks(bild, SCHRIFT_KLEIN, ok ? nfc.dumpUid.c_str() : nfc.dumpFehler.c_str(), 8, 62, f);
     textLinks(bild, SCHRIFT_KLEIN, ((ok ? nfc.dumpTyp + ", " : String("")) + nfc.dumpSeiten + T(" Seiten", " pages")).c_str(), 8, 76, f);
-    textLinks(bild, SCHRIFT_KLEIN, ok ? T("E Emulieren    L andere Datei", "E emulate    L other file") : T("L andere Datei", "L other file"), 8, 90, f);
+    textLinks(bild, SCHRIFT_KLEIN, ok ? T("E Emul.  I Inhalt  L andere", "E emul.  I content  L other") : T("I Inhalt   L andere Datei", "I content   L other file"), 8, 90, f);
     textLinks(bild, SCHRIFT_KLEIN, T("Karte auflegen: D oder K", "Place card: D or K"), 8, 104, f);
     return;
   }
@@ -3593,7 +3719,7 @@ static void nfcSeite() {
     textLinks(bild, SCHRIFT_KLEIN, T("S Speichern    D Auslesen", "S save    D dump"), 8, 62, f);
     textLinks(bild, SCHRIFT_KLEIN, T("K Klonen    E Emulieren", "K clone    E emulate"), 8, 76, f);
     textLinks(bild, SCHRIFT_KLEIN, T("L Dump aus Datei laden", "L load dump from file"), 8, 90, f);
-    textLinks(bild, SCHRIFT_KLEIN, T("W Beschreiben: /nfc/schreib.txt", "W write: /nfc/schreib.txt"), 8, 104, f);
+    textLinks(bild, SCHRIFT_KLEIN, T("I Inhalt zeigen    W Beschreiben", "I show content    W write"), 8, 104, f);
     return;
   }
   // Beginnt die UID mit 08, ist es eine Zufalls-Nummer (Ausweis/Bankkarte):
@@ -3629,7 +3755,8 @@ static void nfcSeite() {
              : T("Lesen fehlgeschlagen", "Read failed");
     textLinks(bild, SCHRIFT_KLEIN, m.c_str(), 8, yh, f);
   } else if (nfc.schreibFertig) {
-    String m = nfc.schreibErg == 1 ? T("NDEF geschrieben", "NDEF written")
+    String m = nfc.schreibErg == 1 ? T("Geschrieben. I zeigt den Inhalt", "Written. I shows the content")
+             : nfc.schreibErg == -4 ? T("Zu lang für diesen Aufkleber", "Too long for this sticker")
              : nfc.schreibErg == -1 ? T("Nur NTAG/Ultralight", "Only NTAG/Ultralight")
              : nfc.schreibErg == -2 ? T("Tag nicht NDEF-fähig", "Tag not NDEF capable")
              : T("Schreiben fehlgeschlagen", "Write failed");
@@ -3643,7 +3770,7 @@ static void nfcSeite() {
   } else if (nfc.sak != 0) {
     textLinks(bild, SCHRIFT_KLEIN, T("Klonen/Emul. nur bei NTAG", "Dump/clone/emul. NTAG only"), 8, yh, inf);
   } else {
-    textLinks(bild, SCHRIFT_KLEIN, T("Enter: alle Karteninfos", "Enter: all card info"), 8, yh, inf);
+    textLinks(bild, SCHRIFT_KLEIN, T("I Inhalt  W schr.  Enter Infos", "I content  W write  Enter info"), 8, yh, inf);
   }
 }
 
@@ -4399,7 +4526,7 @@ static uint8_t zweitAnsicht() {
 static bool zweitGeheim() {
   return (seite == S_WLAN && wlan.ansicht == WlanSuche::KENNWORT) || seite == S_WEB || seite == S_TASTEN
       || (seite == S_LORA && loraKanaele && (loraKanalZeigen >= 0 || loraKanalNeu))
-      || (seite == S_NFC && nfcModus == NM_CARD);
+      || (seite == S_NFC && (nfcModus == NM_CARD || (nfcInhalt && nfcPassZeigen) || (nfcSchreib && nfcWlan)));
 }
 static bool zweitChatzeile(uint32_t nr, k_chat_t *c) {
   const uint32_t erste = lora.ersteNummer();
@@ -4778,6 +4905,85 @@ static void nfcDumpSpeichern() {
   nfc.meldung = p.length() ? "Dump: " + p : T("SD-Karte prüfen", "Check SD card");
 }
 
+static void nfcLetztesWeg(String &s) {
+  int n = s.length();
+  while (n > 1 && ((uint8_t)s[n - 1] & 0xC0) == 0x80) n--;    // Umlaut ganz loeschen
+  if (n > 0) s.remove(n - 1);
+}
+static bool nfcAufkleberDa() {
+  if (nfc.karteDa && nfc.sak == 0) return true;
+  nfcTextMeldung = T("Erst NTAG-Aufkleber auflegen", "Place an NTAG sticker first");
+  return false;
+}
+static void nfcSchreibStart() {
+  nfc.auftrag(nfc.schreibStart);
+  nfc.schreibFertig = nfc.dumpFertig = nfc.klonFertig = false; nfc.emuMeldung = "";
+  nfc.meldung = T("Schreibe...", "Writing...");
+  nfcSchreib = false;
+}
+
+// Netzname und Passwort tippen. Das Passwort bleibt nur im Speicher, bis geschrieben ist
+// oder die Seite "Karte lesen" verlassen wird.
+static void nfcPassHolen() {                // gespeichertes Passwort zum Netznamen uebernehmen
+  if (nfcPass.length()) return;
+  nfcPass = wlan.kennwortVon(nfcSsid);
+  nfcGespeichert = nfcPass.length() > 0;
+}
+static void nfcWlanTippen(const Taste &t) {
+  String &s = nfcPassFeld ? nfcPass : nfcSsid;
+  const bool offenOk = nfcOffenOk;
+  nfcOffenOk = false;
+  // Wird am Namen oder am Passwort etwas geaendert, gilt das gespeicherte Passwort nicht mehr.
+  if (nfcGespeichert && (t.art == TA_RUECK || t.art == TA_LEER || (t.art == TA_ZEICHEN && !fnAn))) {
+    nfcPass = ""; nfcGespeichert = false;
+    if (t.art == TA_RUECK && nfcPassFeld) return;
+  }
+  if (t.art == TA_RUECK) {
+    if (s.length()) nfcLetztesWeg(s); else nfcPassFeld = false;
+  } else if (t.art == TA_ENTER) {
+    if (!nfcSsid.length()) { nfcPassFeld = false; nfcTextMeldung = T("Netzname fehlt", "Network name missing"); return; }
+    if (!nfcPassFeld) { nfcPassHolen(); nfcPassFeld = true; return; }
+    const int n = nfcPass.length();
+    bool hex = n == 64;
+    for (int i = 0; hex && i < n; i++) hex = isxdigit((uint8_t)nfcPass[i]);
+    if (n && (n < 8 || (n > 63 && !hex))) { nfcTextMeldung = T("Passwort: 8 bis 63 Zeichen", "Password: 8 to 63 characters"); return; }
+    if (!nfcAufkleberDa()) { nfcOffenOk = offenOk; return; }
+    if (!n && !offenOk) { nfcOffenOk = true; nfcTextMeldung = T("Ohne Passwort? Nochmal Enter", "No password? Enter again"); return; }
+    nfcSchreibStart();
+    nfc.schreibWlan = true; nfc.schreibInhalt = nfcSsid; nfc.schreibPass = nfcPass;   // erst nach auftrag()
+  } else if ((t.art == TA_ZEICHEN && !fnAn) || t.art == TA_LEER) {
+    if ((int)s.length() >= (nfcPassFeld ? 64 : 32)) { nfcTextMeldung = T("Mehr passt nicht", "No more room"); return; }
+    s += t.art == TA_LEER ? ' ' : shiftAn ? t.shift : t.grund;
+  }
+}
+
+// Text fuer den Aufkleber tippen, Enter schreibt ihn. Tab: WLAN-Aufkleber.
+static void nfcTippen(const Taste &t) {
+  nfcTextMeldung = "";
+  if (fnAn && t.art == TA_ZEICHEN && t.grund == '`') { nfcSchreib = false; return; }
+  if (t.art == TA_TAB) {
+    nfcWlan = !nfcWlan; nfcOffenOk = false;
+    if (nfcWlan && !nfcSsid.length()) {          // verbundenes WLAN samt Passwort vorschlagen
+      if (wlan.verbunden()) { nfcSsid = WiFi.SSID(); nfcPassHolen(); }
+      else nfcTextMeldung = T("Kein WLAN verbunden", "No Wi-Fi connected");
+    }
+    nfcPassFeld = nfcGespeichert;                // alles da: Enter schreibt sofort
+    return;
+  }
+  if (nfcWlan) { nfcWlanTippen(t); return; }
+  if (t.art == TA_RUECK) { nfcLetztesWeg(nfcText); return; }
+  if (t.art == TA_ENTER) {
+    String s = nfcText; s.trim();
+    if (!s.length()) nfcTextMeldung = T("Noch kein Text", "No text yet");
+    else if (nfcAufkleberDa()) { nfc.schreibInhalt = s; nfcSchreibStart(); }
+    return;
+  }
+  if ((t.art == TA_ZEICHEN && !fnAn) || t.art == TA_LEER) {
+    if (nfcText.length() >= NFC_TEXT_MAX) { nfcTextMeldung = T("Text ist voll", "Text is full"); return; }
+    nfcText += t.art == TA_LEER ? ' ' : shiftAn ? t.shift : t.grund;
+  }
+}
+
 static void notizTippen(const Taste &t) {
   notizMeldung = "";
   if (fnAn && t.art == TA_ZEICHEN && t.grund == '`') { seite = S_MENUE; return; }
@@ -5018,6 +5224,7 @@ static void espnowTippen(const Taste &t) {
 
 static void tasteVerarbeiten(const Taste &t) {
   if (seite == S_NOTIZ) { notizTippen(t); return; }
+  if (seite == S_NFC && nfcSchreib) { nfcTippen(t); return; }
   if (seite == S_LORA)  { loraTippen(t); return; }
   if (seite == S_ESPNOW) { espnowTippen(t); return; }
   if (seite == S_WLAN && wlan.ansicht == WlanSuche::KENNWORT) { kennwortTippen(t); return; }
@@ -5053,7 +5260,7 @@ static void tasteVerarbeiten(const Taste &t) {
       if (seite == S_NOTIZ) notizMeldung = "";
       if (seite == S_LORA) { lora.protoGewaehlt = false; loraProtoWahl = 0; lora.fremdPakete = 0; lora.antenneOk = false; lora.meldung = ""; lora.ansicht = LoRaFunk::CHAT; lora.meinFix = false; gps.starten(); }
       if (seite == S_ESPMENU) espMenueWahl = 0;
-      if (seite == S_NFC) { nfc.busExtern = &sd.spi(); nfc.starten(); nfcFile = NF_AUS; nfc.meldung = ""; nfcModus = NM_MENU; nfcMenuWahl = 0; nfcInfo = false; }
+      if (seite == S_NFC) { nfc.busExtern = &sd.spi(); nfc.starten(); nfcFile = NF_AUS; nfc.meldung = ""; nfcModus = NM_MENU; nfcMenuWahl = 0; nfcInfo = nfcInhalt = nfcSchreib = nfc.inhaltFertig = false; nfcWlanVergessen(); }
       if (seite == S_SUBGHZ) { funkScreen = FUNK_BAND; }
       if (seite == S_IR) { ir.bgoneStop(); ir.bgoneIdx = 0; ir.modus = Infrarot::HAUPT; ir.haupt = 0; ir.markeOffen = false; ir.lernBereit = false; ir.meldung = ""; irFile = IRF_AUS; flip.meldung = ""; }
       // Spielt schon etwas: Liste steht bereits - NICHT neu einlesen (sonst
@@ -5447,6 +5654,13 @@ static void tasteVerarbeiten(const Taste &t) {
       if (zurueck || links) { nfc.ccStart = false; nfc.ccLoeschen(); nfcModus = NM_MENU; }
       return;
     }
+    if (nfcInhalt) {                        // lesbarer Inhalt: blaettern, zurueck
+      if (hoch)   nfcInhaltAb = max(0, nfcInhaltAb - 1);
+      if (runter) nfcInhaltAb = min(max(0, (int)nfcZeilen.size() - nfcSichtbar()), nfcInhaltAb + 1);
+      if (z == 'p' && nfcPassDa()) { nfcPassZeigen = !nfcPassZeigen; nfcInhaltZeilen(); nfcInhaltAb = min(nfcInhaltAb, max(0, (int)nfcZeilen.size() - nfcSichtbar())); }
+      if (zurueck || links) { nfcInhalt = nfcPassZeigen = false; nfcZeilen.clear(); nfcZeilen.shrink_to_fit(); nfc.inhalt.clear(); }
+      return;
+    }
     if (nfcInfo) {                          // Detailseite: blaettern, sichern, zurueck
       const int letzte = ((int)nfc.infos.size() - 1) / NFC_INFO_ZEILEN * NFC_INFO_ZEILEN;   // seitenweise
       if (hoch)   nfcInfoAb = max(0, nfcInfoAb - NFC_INFO_ZEILEN);
@@ -5478,22 +5692,29 @@ static void tasteVerarbeiten(const Taste &t) {
       if (!nfc.emuStart()) { nfc.meldung = nfc.emuMeldung; nfc.emuMeldung = ""; }   // Grund immer sichtbar in der Fusszeile
       nfcEmuState = 255;
     }
-    if (z == 'w' && nfc.karteDa && nfc.sak == 0) {   // Tag beschreiben (NDEF, von SD)
-      String inh = sd.leseDatei("/nfc/schreib.txt");
-      int nl = inh.indexOf('\n'); if (nl >= 0) inh = inh.substring(0, nl);
-      inh.trim();
-      if (inh.length() == 0) { nfc.meldung = T("Leer: /nfc/schreib.txt anlegen", "Empty: create /nfc/schreib.txt"); }
-      else {
-        nfc.schreibInhalt = inh; nfc.auftrag(nfc.schreibStart); nfc.schreibFertig = false;
-        nfc.dumpFertig = false; nfc.klonFertig = false; nfc.emuMeldung = "";
-        nfc.meldung = T("Schreibe NDEF...", "Writing NDEF...");
+    if (z == 'i') {                         // Inhalt lesbar zeigen: Karte, sonst geladener Dump
+      if (nfc.karteDa && nfc.sak == 0) { nfc.auftrag(nfc.inhaltStart); nfc.meldung = T("Lese Inhalt...", "Reading content..."); }
+      else if (nfc.karteDa)     nfc.meldung = T("Nur NTAG/Ultralight", "Only NTAG/Ultralight");
+      else if (nfc.dumpDatei) { nfc.inhaltAusDump(); nfcInhaltZeigen(); }
+      else                      nfc.meldung = T("Erst Aufkleber auflegen", "Place a sticker first");
+      return;
+    }
+    if (z == 'w') {                         // Aufkleber beschreiben: Text tippen (Vorschlag von SD)
+      nfc.auftraegeLoeschen();
+      if (!nfcText.length()) {
+        String inh = sd.leseDatei("/nfc/schreib.txt");
+        const int nl = inh.indexOf('\n'); if (nl >= 0) inh = inh.substring(0, nl);
+        inh.trim();
+        if (inh.length() <= NFC_TEXT_MAX) nfcText = inh;
       }
+      nfcSchreib = true; nfcTextMeldung = ""; nfc.schreibFertig = false;
+      return;
     }
     if (z == 'l') {                         // Dump aus Datei laden (dann K schreibt)
       nfc.auftraegeLoeschen();
       flip.browserStart("/nfc", ".txt"); nfcFile = NF_DATEI; nfcFileWahl = 0;
     }
-    if (zurueck || links) { nfc.auftraegeLoeschen(); nfcModus = NM_MENU; nfc.meldung = ""; }
+    if (zurueck || links) { nfc.auftraegeLoeschen(); nfcWlanVergessen(); nfcModus = NM_MENU; nfc.meldung = ""; }
     }
   } else if (seite == S_SUBGHZ) {
     if (funkScreen == FUNK_BAND) {
@@ -5720,6 +5941,7 @@ static bool tippKeinePfeile() {
   switch (seite) {
     case S_NOTIZ: case S_TASTEN: case S_WECKER: case S_ZWEIT: return true;
     case S_WLAN:   return wlan.ansicht == WlanSuche::KENNWORT;
+    case S_NFC:    return nfcSchreib;
     case S_EINST:  return nameEdit;
     case S_IR:     return irFile == IRF_NEU || irFile == IRF_FERN;
     case S_BT:     return btScreen == BT_FERN || btScreen == BT_TASTE;
@@ -6071,7 +6293,7 @@ void loop() {
     } else if (nfc.emuAktiv) {
       uint8_t st = nfc.emuTakt();
       if (st != nfcEmuState) { nfcEmuState = st; neu = true; }
-    } else if (nfcInfo) {
+    } else if (nfcInfo || nfcInhalt) {
       /* Detailseite: Anzeige bleibt stehen, auch wenn die Karte weg ist */
     } else if (nfcAndere()) {
       if (nfc.taktAndere(nfcModus == NM_B ? m5::nfc::NFC::B : nfcModus == NM_F ? m5::nfc::NFC::F : m5::nfc::NFC::V)) neu = true;
@@ -6090,6 +6312,8 @@ void loop() {
     if (funkScreen == FUNK_RSSI) { funk.takt(); neu = true; }
     if (funkScreen == FUNK_SCAN) { funk.scanSchritt(); neu = true; }
   }
+  if (nfc.schreibFertig && nfc.schreibErg == 1 && nfcPass.length()) nfcWlanVergessen();   // geschrieben: Passwort nicht behalten
+  if (nfc.inhaltFertig) { nfc.inhaltFertig = false; if (seite == S_NFC && nfcModus == NM_LESEN) nfcInhaltZeigen(); neu = true; }
   if (nfcDumpOffen && nfc.dumpFertig) { nfcDumpOffen = false; nfcDumpSpeichern(); neu = true; }
   if (seite == S_GPS) {
     gps.takt();

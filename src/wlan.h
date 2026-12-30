@@ -161,6 +161,11 @@ public:
   }
 
   bool istGespeichert(const String &name) { return name.length() && gespeichert(name) >= 0; }
+  // Gespeichertes Kennwort (fuer den WLAN-Aufkleber). Leer: nichts gespeichert.
+  String kennwortVon(const String &name) {
+    const int p = name.length() ? gespeichert(name) : -1;
+    return p < 0 ? String("") : sp.getString(("p" + String(p)).c_str(), "");
+  }
   void vergessen(const String &name) {
     const int p = gespeichert(name);
     if (p < 0) { meldung = T("Nichts gespeichert", "Nothing saved"); return; }

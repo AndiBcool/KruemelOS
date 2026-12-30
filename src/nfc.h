@@ -16,6 +16,7 @@
 #include <vector>
 #include <M5UnitUnified.h>
 #include <M5UnitUnifiedNFC.h>
+#include "ndef_text.h"
 
 class Nfc {
 public:
@@ -44,11 +45,19 @@ public:
 
   // NDEF beschreiben (eigenen NTAG/Ultralight mit URL oder Text)
   bool schreibStart = false, schreibFertig = false;
-  String schreibInhalt;                      // was geschrieben werden soll (von SD)
-  int schreibErg = 0;                        // 1 ok, -1 kein NTAG, -2 kein NDEF, -3 Schreibfehler
+  String schreibInhalt;                      // was geschrieben werden soll
+  bool schreibWlan = false;                  // WLAN-Aufkleber: schreibInhalt = Netzname. NACH auftrag() setzen.
+  String schreibPass;                        // wird nach dem Schreiben sofort geloescht
+  int schreibErg = 0;                        // 1 ok, -1 kein NTAG, -2 kein NDEF, -3 Schreibfehler, -4 zu lang
+
+  // Inhalt lesbar anzeigen (Link, Text ...). Eigener Puffer: ein geladener Dump bleibt unberuehrt.
+  bool inhaltStart = false, inhaltFertig = false;
+  int inhaltErg = 0;                         // 1 ok, 2 beschaedigt, 0 leer, -1 kein NTAG, -2 kein NDEF, -3 Lesefehler
+  std::vector<ndeftext::Eintrag> inhalt;
 
   // Auslesen/Klonen/Beschreiben gelten nur fuer die Karte, die beim Tastendruck
-  // erkannt war, und nur fuer den naechsten takt(). start = dumpStart/klonStart/schreibStart.
+  // erkannt war, und nur fuer den naechsten takt(). start = dumpStart/klonStart/
+  // schreibStart/inhaltStart.
   void auftrag(bool &start) {
     auftraegeLoeschen();
     if (!karteDa || !letzteUidN) return;
@@ -57,10 +66,12 @@ public:
     start = true;
   }
   void auftraegeLoeschen() {
-    if (dumpStart || klonStart || schreibStart) meldung = "";   // "Schreibe ..." stimmt nicht mehr
-    dumpStart = klonStart = schreibStart = false;
+    if (auftragOffen()) meldung = "";   // "Schreibe ..." stimmt nicht mehr
+    dumpStart = klonStart = schreibStart = inhaltStart = schreibWlan = false;
+    schreibPass = "";
     auftragUidN = 0;
   }
+  bool auftragOffen() const { return dumpStart || klonStart || schreibStart || inhaltStart; }
 
   // Card Check (eigene Bankkarte pruefen). Bewusst NUR: Kartennetz, Name der
   // Anwendung, die LETZTEN 4 Ziffern und das Ablaufdatum. Die volle Nummer wird
@@ -200,7 +211,7 @@ public:
 
     // Auftrag nur, wenn dieselbe Karte ohne Unterbrechung noch da ist - sonst verwerfen,
     // damit er nie auf eine spaeter aufgelegte Karte wirkt.
-    if ((dumpStart || klonStart || schreibStart) && !(selektiert && auftragPasst(p))) {
+    if (auftragOffen() && !(selektiert && auftragPasst(p))) {
       auftraegeLoeschen();
       meldung = T("Abgebrochen: Karte war weg", "Cancelled: card was removed");
       wechsel = true;
@@ -211,7 +222,7 @@ public:
       letzteSicht = millis();
       // Auftraege brauchen den genauen Typ auch in der Bibliothek (Seitenzahl, Lesebefehl).
       // Klappt das nicht, melden die Auftraege selbst "fehlgeschlagen".
-      if ((dumpStart || klonStart || schreibStart) && p.sak == 0) nfc_a.reactivate(p);
+      if (auftragOffen() && p.sak == 0) nfc_a.reactivate(p);
       if (dumpStart) { dumpSeiten = dumpT2T(p); dumpDatei = false; dumpStart = false; dumpFertig = true; wechsel = true; }
       if (klonStart) { klonSeiten = klonT2T(p); klonStart = false; klonFertig = true; meldung = ""; wechsel = true; }
       if (ccStart) {
@@ -236,7 +247,8 @@ public:
                       (unsigned)versuch, (unsigned long)(millis() - t0));
         ccStart = false; ccFertig = true; meldung = ""; wechsel = true;
       }
-      if (schreibStart) { schreibErg = ndefSchreiben(p); schreibStart = false; schreibFertig = true; meldung = ""; wechsel = true; }
+      if (schreibStart) { schreibErg = ndefSchreiben(p); schreibStart = schreibWlan = false; schreibPass = ""; schreibFertig = true; meldung = ""; wechsel = true; }
+      if (inhaltStart) { inhaltErg = inhaltLesen(p); inhaltStart = false; inhaltFertig = true; meldung = ""; wechsel = true; }
       nfc_a.deactivate();
     }
     return wechsel;
@@ -422,7 +434,43 @@ public:
     return dumpSeiten;
   }
 
+  // Inhalt des geladenen Dumps lesbar machen (gleiche Rueckgabe wie inhaltErg).
+  void inhaltAusDump() {
+    inhalt.clear();
+    if (dumpSeiten <= 4 || dumpRoh[12] != 0xE1) { inhaltErg = -2; return; }
+    inhaltErg = inhaltDeuten(dumpRoh + 16, (dumpSeiten - 4) * 4);
+  }
+
 private:
+  int inhaltDeuten(const uint8_t *d, size_t n) {
+    const uint8_t *v = nullptr; size_t len = 0;
+    const int da = ndeftext::nachricht(d, n, v, len);
+    if (da <= 0) return da ? 2 : 0;
+    const bool ganz = ndeftext::lesen(v, len, inhalt, [](uint8_t c) {
+      return c ? m5::nfc::ndef::get_uri_idc_string((m5::nfc::ndef::URIProtocol)c) : "";
+    });
+    return !ganz ? 2 : inhalt.empty() ? 0 : 1;
+  }
+
+  // Liest nur so viele Seiten, wie die Nachricht lang ist.
+  int inhaltLesen(m5::nfc::a::PICC &p) {
+    inhalt.clear();
+    if (p.sak != 0x00) return -1;
+    uint8_t r4[4];
+    if (!nfc_a.read4(r4, 3)) return -3;
+    if (r4[0] != 0xE1) return -2;              // Seite 3 nennt kein NDEF
+    const size_t platz = min((size_t)r4[2] * 8, (size_t)(MAX_SEITEN - 4) * 4);
+    std::vector<uint8_t> d;
+    d.reserve(platz);
+    const uint8_t *v = nullptr; size_t len = 0;
+    for (int s = 4; d.size() < platz; s++) {
+      if (!nfc_a.read4(r4, (uint8_t)s)) return -3;
+      d.insert(d.end(), r4, r4 + 4);
+      if (ndeftext::nachricht(d.data(), d.size(), v, len) >= 0) break;
+    }
+    return inhaltDeuten(d.data(), d.size());
+  }
+
   // ===== Card Check (EMV kontaktlos, nur lesen) =====
   // Normaler EMV-Ablauf (EMV Book 1 und 3, EMV Contactless Book B): SELECT PPSE -> SELECT AID ->
   // GET PROCESSING OPTIONS (mit den Angaben, die die Karte verlangt) -> READ RECORD laut AFL.
@@ -1108,7 +1156,7 @@ private:
 
   // Schreibt eine NDEF-Nachricht (URL automatisch erkannt, sonst Text) auf
   // den aktuell aktivierten NTAG/Ultralight. 1 ok, -1 kein NTAG, -2 kein NDEF,
-  // -3 Schreibfehler. Die Karte ist hier bereits selektiert (aus takt()).
+  // -3 Schreibfehler, -4 zu lang. Die Karte ist hier bereits selektiert (aus takt()).
   int ndefSchreiben(m5::nfc::a::PICC &p) {
     using namespace m5::nfc::a;
     using namespace m5::nfc::ndef;
@@ -1117,11 +1165,23 @@ private:
     if (!p.supportsNDEF()) return -2;
     if (p.isMifareUltralight()) nfc_a.mifareUltralightChangeFormatToNDEF();
 
-    String s = schreibInhalt; s.trim();
+    String s = schreibInhalt;
+    if (!schreibWlan) s.trim();
     if (s.length() == 0) return -2;
 
-    Record rec;
-    if (s.startsWith("http://") || s.startsWith("https://")) {
+    Record rec(schreibWlan ? TNF::MIMEMedia : TNF::Wellknown);
+    const bool einWort = s.indexOf(' ') < 0;   // Link mit Text dahinter ist ein Text
+    if (einWort && s.startsWith("www.")) s = "https://" + s;
+    if (schreibWlan) {
+      const std::vector<uint8_t> w = ndeftext::wlanBauen(s.c_str(), schreibPass.c_str());
+      rec.setType("application/vnd.wfa.wsc");
+      rec.setPayload(w.data(), w.size());
+    } else if (s.startsWith("tel:")) {
+      s = s.substring(4); s.replace(" ", "");
+      rec.setURIPayload(s.c_str(), URIProtocol::TEL);
+    } else if (einWort && s.startsWith("mailto:")) {
+      rec.setURIPayload(s.substring(7).c_str(), URIProtocol::MAILTO);
+    } else if (einWort && (s.startsWith("http://") || s.startsWith("https://"))) {
       URIProtocol proto = URIProtocol::NA; String pl = s;
       if      (s.startsWith("https://www.")) { proto = URIProtocol::HTTPS_WWW; pl = s.substring(12); }
       else if (s.startsWith("https://"))     { proto = URIProtocol::HTTPS;     pl = s.substring(8);  }
@@ -1133,6 +1193,7 @@ private:
     }
     TLV msg(Tag::Message);
     msg.push_back(rec);
+    if (msg.required() > p.userAreaSize()) return -4;   // passt nicht drauf, nichts geschrieben
     return nfc_a.ndefWrite(msg) ? 1 : -3;
   }
 

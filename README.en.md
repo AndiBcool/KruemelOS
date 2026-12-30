@@ -34,7 +34,7 @@ Before updating, read the notes on the release page. They explain how to keep Kr
 | **Clock** | Time (set by Wi-Fi or GPS), alarm, world clock |
 | **LoRa** | Text chat with public and private channels, device list and radar |
 | **ESP-NOW** | Chat and scanner directly between ESP32 devices, no Wi-Fi router needed |
-| **NFC** | Read cards (NFC-A), "Card info" page, Card Check. Dump, write, clone and emulate NTAG stickers (tested on the device with NTAG 215). Detect NFC-B, NFC-F (FeliCa) and NFC-V (ISO 15693); these three are not yet tested with real cards |
+| **NFC** | Read cards (NFC-A), "Card info" page, Card Check. Dump, write, clone and emulate NTAG stickers (tested on the device with NTAG 215), show their content in plain text, type a link or text right on the device, write a Wi-Fi sticker for the connected network. Detect NFC-B, NFC-F (FeliCa) and NFC-V (ISO 15693); these three are not yet tested with real cards |
 | **Sub-GHz (CC1101)** | Signal strength, scanner, record and send, play files from the SD card (315/433/868 MHz) |
 | **Infrared** | Remote control files in Flipper format, learn codes (with Unit IR), "All TVs off" |
 | **Music** | MP3, WAV and FLAC from the SD card, over the speaker or headphones |
