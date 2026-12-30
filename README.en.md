@@ -32,18 +32,18 @@ Before updating, read the notes on the release page. They explain how to keep Kr
 | **Bluetooth** | Find devices, tracker finder (AirTag and others), skimmer and Flipper detection, BLE keyboard and BLE remote, Bluetooth wardriving |
 | **GPS** | Position, satellites with sky view, compass, "back home" (arrow and distance to saved places), tracks as GPX |
 | **Clock** | Time (set by Wi-Fi or GPS), alarm, world clock |
-| **LoRa** | Text chat with public and private channels, device list and radar |
-| **ESP-NOW** | Chat and scanner directly between ESP32 devices, no Wi-Fi router needed |
-| **NFC** | Read cards (NFC-A), "Card info" page, Card Check. Dump, write, clone and emulate NTAG stickers (tested on the device with NTAG 215), show their content in plain text, type a link or text right on the device, write a Wi-Fi sticker for the connected network. Detect NFC-B, NFC-F (FeliCa) and NFC-V (ISO 15693); these three are not yet tested with real cards |
+| **LoRa** | Text chat with public and private channels, device list and radar. Quick texts and your own position with Fn+T; add your own sentences to `/chat/texte.txt` on the SD card, one per line |
+| **ESP-NOW** | Chat and scanner directly between ESP32 devices, no Wi-Fi router needed, also with quick texts (Fn+T) |
+| **NFC** | Read cards (NFC-A), "Card info" page, Card Check. Dump, write, clone and emulate NTAG stickers, show their content in plain text, type a link or text right on the device, write a Wi-Fi sticker for the connected network (all tested on the device with NTAG 215). Detect NFC-B, NFC-F (FeliCa) and NFC-V (ISO 15693); these three are not yet tested with real cards |
 | **Sub-GHz (CC1101)** | Signal strength, scanner, record and send, play files from the SD card (315/433/868 MHz) |
 | **Infrared** | Remote control files in Flipper format, learn codes (with Unit IR), "All TVs off" |
 | **Music** | MP3, WAV and FLAC from the SD card, over the speaker or headphones |
 | **Audio Lab** | Analyzer, frequency detector, DTMF decoder, Morse (slow), clap light, WAV recorder |
 | **Spirit level** | Uses the built-in motion sensor (BMI270) |
-| **Buddy** | Krümel the guinea pig: feeding, petting, levels, trophies, a secret room with a game, finds and a diary. Krümel is happy about every device and network you find. |
+| **Buddy** | Krümel the guinea pig: feeding, petting, levels, trophies, a secret room with a game, finds and a diary. Can also be fed and petted with NFC stickers (NFC > Feed Krümel). Krümel is happy about every device and network you find. |
 | **Notes** | Type texts and save them to the SD card |
 | **SD card** | Browse files, transfer files in the browser (Wi-Fi or own hotspot), use as a USB drive on a PC |
-| **Settings** | German/English, brightness, large or huge font, colors, three menu styles, sound, firmware update from the SD card |
+| **Settings** | German/English, brightness, large or huge font, colors, three menu styles, sound, firmware update from the SD card, notice about new versions, with a reminder from Krümel every 30 minutes (when connected to Wi-Fi, the version list on GitHub is checked at most once a day; can be turned off under "Updates") |
 
 ## Screenshots
 
@@ -90,7 +90,7 @@ All radio and security functions are meant for **authorized tests on your own ha
 - `src/` – firmware source code (comments are in German)
 - `lib/` – Ed25519/X25519 and the audio decoders
 - `ui/` – UI templates and specification
-- `sd_vorlagen/` – files for the SD card (IR codes from Flipper-IRDB, NFC template)
+- `sd_vorlagen/` – files for the SD card (IR codes from Flipper-IRDB, NFC template, quick texts)
 - `werkzeuge/` – helper scripts (sprite conversion, screenshots)
 - `webflasher/` – web page for installing from the browser ([online](https://andibcool.github.io/KruemelOS/)). Put the full image from the release into `webflasher/firmware/`.
 - `docs/bilder/` – pictures for this page

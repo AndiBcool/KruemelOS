@@ -30,18 +30,18 @@ Vor einem Update die Hinweise beim Release lesen, dort steht, wie Krümels Stand
 | **Bluetooth** | Geräte suchen, Tracker-Finder (AirTag & Co.), Skimmer- und Flipper-Erkennung, BLE-Tastatur und BLE-Fernbedienung, Bluetooth-Wardriving |
 | **GPS** | Standort, Satelliten mit Himmelsansicht, Kompass, „Nach Hause“ (Pfeil und Entfernung zu gespeicherten Zielen), Strecken als GPX |
 | **Uhr** | Uhrzeit (per WLAN oder GPS gestellt), Wecker, Weltzeit |
-| **LoRa** | Textchat mit öffentlichen und privaten Kanälen, Geräteliste und Radar |
-| **ESP-NOW** | Chat und Scanner direkt zwischen ESP32-Geräten, ganz ohne WLAN-Router |
-| **NFC** | Karten lesen (NFC-A), Seite „Karteninfo“, Card Check. NTAG-Aufkleber auslesen, beschreiben, klonen und emulieren (mit NTAG 215 am Gerät getestet), Inhalt lesbar anzeigen, Link oder Text direkt eintippen, WLAN-Aufkleber für das verbundene WLAN schreiben. NFC-B, NFC-F (FeliCa) und NFC-V (ISO 15693) erkennen (noch nicht mit echten Karten getestet) |
+| **LoRa** | Textchat mit öffentlichen und privaten Kanälen, Geräteliste und Radar. Schnelltexte und eigener Standort mit Fn+T; eigene Sätze in `/chat/texte.txt` auf der SD-Karte, einer je Zeile |
+| **ESP-NOW** | Chat und Scanner direkt zwischen ESP32-Geräten, ganz ohne WLAN-Router, ebenfalls mit Schnelltexten (Fn+T) |
+| **NFC** | Karten lesen (NFC-A), Seite „Karteninfo“, Card Check. NTAG-Aufkleber auslesen, beschreiben, klonen und emulieren, Inhalt lesbar anzeigen, Link oder Text direkt eintippen, WLAN-Aufkleber für das verbundene WLAN schreiben (alles mit NTAG 215 am Gerät getestet). NFC-B, NFC-F (FeliCa) und NFC-V (ISO 15693) erkennen (noch nicht mit echten Karten getestet) |
 | **Sub-GHz (CC1101)** | Signalstärke, Scanner, Aufnehmen und Senden, Abspielen von der SD-Karte (315/433/868 MHz) |
 | **Infrarot** | Fernbedienungs-Dateien im Flipper-Format, Codes lernen (mit Unit IR), „Alle TV aus“ |
 | **Musik** | MP3, WAV und FLAC von der SD-Karte, über Lautsprecher oder Kopfhörer |
 | **Audio Lab** | Analyzer, Frequenzdetektor, DTMF-Decoder, Morse (langsam), Klatsch-Licht, WAV-Recorder |
 | **Wasserwaage** | mit dem eingebauten Bewegungssensor (BMI270) |
-| **Buddy** | Meerschweinchen Krümel: füttern, streicheln, Level, Trophäen, Geheimraum mit Spiel, Fundstücken und Tagebuch. Krümel freut sich über gefundene Geräte und Netze. |
+| **Buddy** | Meerschweinchen Krümel: füttern, streicheln, Level, Trophäen, Geheimraum mit Spiel, Fundstücken und Tagebuch. Lässt sich auch mit NFC-Aufklebern füttern und streicheln (NFC > Krümelfutter). Krümel freut sich über gefundene Geräte und Netze. |
 | **Notizen** | Texte tippen und auf der SD-Karte speichern |
 | **SD-Karte** | Dateien ansehen, Datei-Transfer im Browser (WLAN oder eigener Hotspot), als USB-Stick am PC |
-| **Einstellungen** | Deutsch/Englisch, Helligkeit, große oder riesige Schrift, Farben, drei Menü-Stile, Ton, Firmware-Update von der SD-Karte |
+| **Einstellungen** | Deutsch/Englisch, Helligkeit, große oder riesige Schrift, Farben, drei Menü-Stile, Ton, Firmware-Update von der SD-Karte, Hinweis auf neue Versionen, an die Krümel alle 30 Minuten erinnert (bei WLAN-Verbindung wird dafür höchstens einmal täglich die Versionsliste auf GitHub abgefragt, abschaltbar unter „Updates“) |
 
 ## Zweitbildschirm (optional)
 
@@ -105,7 +105,7 @@ Alle Funk- und Sicherheitsfunktionen sind für **autorisierte Tests an eigener H
 - `src/` – Firmware-Quellcode
 - `lib/ed25519/` – Ed25519/X25519 (orlp/ed25519, zlib-Lizenz)
 - `ui/` – UI-Vorlagen & Spezifikation (`UI-SPEC.md`, Mockups, Icons)
-- `sd_vorlagen/` – Dateien für die SD-Karte (IR-Codes aus Flipper-IRDB, NFC-Vorlage)
+- `sd_vorlagen/` – Dateien für die SD-Karte (IR-Codes aus Flipper-IRDB, NFC-Vorlage, Schnelltexte)
 - `werkzeuge/` – Hilfsskripte (Umwandlung der Krümel-Sprites, Bildschirmfotos für die README)
 - `webflasher/` – Webseite zum Installieren im Browser ([online](https://andibcool.github.io/KruemelOS/)). Das Voll-Image aus dem Release gehört nach `webflasher/firmware/`.
 - `docs/bilder/` – Bildschirmfotos für diese Seite

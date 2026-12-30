@@ -797,7 +797,7 @@ def geheimraum(wahl):
 
 def systemseite():
     b = Canvas(bit8=True)
-    rahmen(b, "System", "v1.2", T("U Update von SD  ESC zurück", "U update from SD  ESC back"))
+    rahmen(b, "System", "v1.3", T("N Version?  U von SD  ESC", "N version?  U from SD  ESC"))
     f, inf = F["text"], F["info"]
     b.qrcode("youtube.com/@Denoflittletreasures", W - 4 - 91, KOPF + 2, 91)
     ns = GROSS if b.breite(GROSS, "KrümelOS") <= 128 else MITTEL

@@ -223,6 +223,24 @@ public:
   bool kontaktBekannt(const String &wer) {
     return (proto == P_MESHCORE && mcKontaktName(wer)) || (proto == P_MESHTASTIC && mtKontaktName(wer));
   }
+  // Meshtastic: Schluessel eines Nodes holen. Eine normale Steckbrief-Anfrage beantwortet die
+  // Firmware demselben Geraet nur alle 12 Stunden. Auf "ich kenne deinen Schluessel nicht"
+  // (Routing-Fehler PKI_UNKNOWN_PUBKEY, ReliableRouter::sniffReceived) schickt sie ihn dagegen.
+  // Erst geht unser Steckbrief raus, kurz danach die Bitte.
+  bool schluesselHolen(const String &wer) {
+    if (proto != P_MESHTASTIC || !an) return false;
+    if (schluesselUnterwegs(wer)) return true;             // hoechstens alle 60 s, eher antwortet die Firmware nicht
+    uint32_t node = 0;
+    for (const MtName &m : mtNamen) if (m.name == wer) node = m.node;
+    if (!node && wer.length() == 9 && wer[0] == '!') node = strtoul(wer.c_str() + 1, nullptr, 16);
+    if (!node || node == mtNode || !meshtasticInfoSenden(true, node)) return false;   // KrümelOS v1.2 antwortet schon darauf
+    mtBitteAn = node; mtBitteWer = wer; mtBitteSeit = millis(); mtBitteOffen = true;
+    return true;
+  }
+  bool schluesselUnterwegs(const String &wer) const {
+    return mtBitteAn && mtBitteWer == wer && millis() - mtBitteSeit < 60000UL;
+  }
+  String umbenanntAlt, umbenanntNeu;   // Node heisst jetzt anders (Name kam erst mit dem Steckbrief)
   bool dmMoeglich(const String &wer) {
     if (proto == P_MESHTASTIC) return mtKontaktName(wer) != nullptr;   // Schluessel aus dem Steckbrief
     if (proto != P_MESHCORE) return false;
@@ -247,8 +265,12 @@ public:
     fremdPakete = 0;
     verlauf.clear(); verlaufStatus.clear(); eingabe = ""; geraete.clear(); ansicht = CHAT;  // frisch je Modus
     geraeteOben = 0;
-    mtNode = (uint32_t)(ESP.getEfuseMac() & 0xFFFFFFFF);
-    if (!mtNode) mtNode = 0x12345678;     // Meshtastic-Knotennummer (muss != 0 sein)
+    // Meshtastic-Knotennummer = die letzten 4 Bytes der MAC. Die ersten 3 sind nur die
+    // Herstellerkennung und bei vielen Geraeten gleich. (getEfuseMac: Byte 0 der MAC steht unten.)
+    const uint64_t mac = ESP.getEfuseMac();
+    mtNode = 0;
+    for (int i = 2; i < 6; i++) mtNode = (mtNode << 8) | (uint8_t)(mac >> (8 * i));
+    if (mtNode < 4 || mtNode == MT_ALLE) mtNode = 0x12345678;   // reservierte Nummern
     if (proto == P_MESHCORE) {            // MeshCore-Kanalhash = SHA256(PSK)[0]
       uint8_t hh[32]; sha256(MC_PSK, 16, hh); mcKanalHash = hh[0];
     }
@@ -260,6 +282,8 @@ public:
     for (MtRelay &r : mtRelays) r.aktiv = false;
     mtEigen.aktiv = false;
     mtAntwortAb = 0;
+    mtBitteBeantwortet = 0;
+    mtBitteAn = 0; mtBitteOffen = false; mtBitteWer = umbenanntAlt = umbenanntNeu = "";
     posGesendetAb = 0; mtFixSeit = 0; telemetrieAb = 0;
     mcAdvertFaellig = millis() + 4000;    // MeshCore: Visitenkarte kurz nach dem Start
     mcAdvertMitOrt = false;
@@ -483,6 +507,14 @@ private:
   }
   void mtKontaktMerken(uint32_t node, const String &nm, const uint8_t *pub) {
     mtKontakteLaden();
+    // Gleicher Schluessel unter anderer Nummer = dasselbe Geraet mit neuer Knotennummer
+    // (KruemelOS vor v1.3): alten Eintrag ersetzen, sonst gingen Nachrichten an die alte Nummer.
+    for (size_t i = mtKontakte.size(); i-- > 0; )
+      if (mtKontakte[i].node != node && !memcmp(mtKontakte[i].pub, pub, 32)) {
+        const uint32_t alt = mtKontakte[i].node;
+        for (size_t m = mtNamen.size(); m-- > 0; ) if (mtNamen[m].node == alt) mtNamen.erase(mtNamen.begin() + m);
+        mtKontakte.erase(mtKontakte.begin() + i);
+      }
     if (MtKontakt *k = mtKontaktNode(node)) {
       if (!memcmp(k->pub, pub, 32) && nm == k->name) return;   // unveraendert
       memcpy(k->pub, pub, 32); strlcpy(k->name, nm.c_str(), sizeof k->name);
@@ -516,6 +548,10 @@ private:
   struct MtEigen { bool aktiv, dm; uint32_t id, faellig, nummer; uint8_t versuche, len; uint8_t b[200]; };
   MtEigen mtEigen = {};                // eigene Text-Nachricht, bis jemand sie weiterfunkt
   uint32_t mtAntwortAb = 0;            // letzte Steckbrief-Antwort (Drossel)
+  uint32_t mtBitteBeantwortet = 0;
+  uint32_t mtBitteAn = 0, mtBitteSeit = 0;   // Bitte um den Schluessel (schluesselHolen)
+  bool     mtBitteOffen = false;
+  String   mtBitteWer;
 
   bool mtSchonGesehen(uint32_t from, uint32_t id) {
     for (const MtGesehen &g : mtGesehen) if (g.id == id && g.from == from && id) return true;
@@ -626,6 +662,7 @@ private:
 
   void meshtasticTimer() {
     const uint32_t jetzt = millis();
+    if (mtBitteOffen && jetzt - mtBitteSeit > 2500) { mtBitteOffen = false; meshtasticAck(mtBitteAn, 0, 3, MT_FEHLT_SCHLUESSEL); }
     // Client / Mute: Position alle 15 Min (wie position.broadcast_secs), Akku alle 30 Min
     // (device_update_interval). Hidden sendet von sich aus nichts.
     if ((rolle == 0 || rolle == 1) && meinFix) {
@@ -665,11 +702,13 @@ private:
 
   // ROUTING_APP-ACK (portnum 5) wie MeshModule::allocAckNak: Routing{error_reason=NONE},
   // request_id = id des bestaetigten Pakets, an den Absender.
-  void meshtasticAck(uint32_t an, uint32_t reqId, uint8_t hops) {
+  // fehler != 0: Ablehnung (NAK), z.B. PKI_UNKNOWN_PUBKEY.
+  static const uint8_t MT_KEIN_KANAL = 6, MT_FEHLT_SCHLUESSEL = 35;
+  void meshtasticAck(uint32_t an, uint32_t reqId, uint8_t hops, uint8_t fehler = 0) {
     uint8_t d[12]; size_t dl = 0;
     d[dl++] = 0x08; d[dl++] = 0x05;                        // portnum = 5 (ROUTING_APP)
-    d[dl++] = 0x12; d[dl++] = 0x02; d[dl++] = 0x18; d[dl++] = 0x00;   // payload: error_reason = 0
-    d[dl++] = 0x35; memcpy(d + dl, &reqId, 4); dl += 4;    // 6: request_id (fixed32)
+    d[dl++] = 0x12; d[dl++] = 0x02; d[dl++] = 0x18; d[dl++] = fehler;   // payload: error_reason
+    if (reqId) { d[dl++] = 0x35; memcpy(d + dl, &reqId, 4); dl += 4; }   // 6: request_id (fixed32)
     meshtasticPaket(d, dl, an, hops);
   }
 
@@ -804,7 +843,13 @@ private:
     bool pki = false;
     if (buf[13] == 0 && to == mtNode && pl > 12) {         // Router::perhapsDecode: PKI zuerst
       const MtKontakt *k = mtKontaktNode(from);
-      if (!k || !mtPkiEntschluesseln(k->pub, id, from, buf + 16, pl, dec)) return false;
+      if (!k || !mtPkiEntschluesseln(k->pub, id, from, buf + 16, pl, dec)) {
+        // Wie ReliableRouter: Absender Bescheid geben. Fehlt uns sein Schluessel, schickt er ihn daraufhin.
+        if (buf[12] & 0x08) meshtasticAck(from, id, mtAntwortHops(buf[12]), k ? MT_KEIN_KANAL : MT_FEHLT_SCHLUESSEL);
+        meldung = k ? T("Privat: Schlüssel passt nicht", "Private: key mismatch")
+                    : T("Privat: Schlüssel fehlte, angefragt", "Private: key missing, requested");
+        return false;
+      }
       pl -= 12; pki = true;
     } else {
       if (buf[13] != MT_KANAL_HASH) return false;          // anderer Kanal
@@ -845,6 +890,7 @@ private:
       mtEigen.aktiv = false;
       if (!fehler) { statusSetzen(mtEigen.nummer, 2); meldung = T("Zugestellt", "Delivered"); if (zugestellt < 255) zugestellt++; }
       else { statusSetzen(mtEigen.nummer, 3);
+        if (fehler == MT_FEHLT_SCHLUESSEL) meshtasticInfoSenden(false, from, 0, mtAntwortHops(buf[12]));   // unseren Schluessel schicken
         meldung = (fehler == 35 || fehler == 34) ? T("Gegenüber kennt unseren Schlüssel nicht", "Peer does not know our key") : T("Fehler ", "Error ") + String(fehler); }
     }
     const uint8_t *stKey = nullptr;
@@ -855,6 +901,7 @@ private:
         if (wt2 == 2) { const uint8_t l = dec[k++]; if (k + l > ende || l & 0x80) break;
           if ((tg >> 3) == 2 && l) {
             String nm; for (uint8_t q = 0; q < l && q < 24; q++) { const char c = dec[k + q]; nm += (c >= 32) ? c : '?'; }
+            nodeUmbenennen(mtNameVon(from), nm);
             bool da = false;
             for (MtName &m : mtNamen) if (m.node == from) { m.name = nm; da = true; }
             if (!da) { if (mtNamen.size() >= 30) mtNamen.erase(mtNamen.begin()); mtNamen.push_back({ from, nm }); }
@@ -865,7 +912,10 @@ private:
         else break;
       }
     }
-    if (stKey) mtKontaktMerken(from, mtNameVon(from), stKey);   // Schluessel fuer Direktnachrichten
+    if (stKey) {                                           // Schluessel fuer Direktnachrichten
+      mtKontaktMerken(from, mtNameVon(from), stKey);
+      if (from == mtBitteAn) { mtBitteAn = 0; mtBitteOffen = false; }
+    }
     // Position (POSITION_APP 3): latitude_i (1) / longitude_i (2), sfixed32 * 1e-7.
     bool posDa = false; double pLa = 0, pLo = 0;
     if (portnum == 3 && pLen) {
@@ -907,6 +957,12 @@ private:
         else if (w2 == 0) { while (k < ende && (dec[k++] & 0x80)) {} }
         else break;
       }
+    }
+    // Jemand bittet um unseren Schluessel (siehe schluesselHolen), wie Meshtastic hoechstens alle 60 s.
+    if (portnum == 5 && to == mtNode && !reqId && pLen >= 2 && dec[pOff] == 0x18 && dec[pOff + 1] == MT_FEHLT_SCHLUESSEL
+        && (!mtBitteBeantwortet || millis() - mtBitteBeantwortet > 60000UL)) {
+      mtBitteBeantwortet = millis();
+      meshtasticInfoSenden(false, from, 0, mtAntwortHops(buf[12]));
     }
     geraetMerken(mtNameVon(from), dbm, posDa, pLa, pLo);   // Node in Liste (auch ohne Text)
     if (Gefunden *g = geraetFinden(mtNameVon(from))) {
@@ -1430,6 +1486,18 @@ private:
     if (neueNodes < 255) neueNodes++;
     neuerNode = wer;
     sortieren();
+  }
+
+  // Kommt der richtige Name erst spaeter, soll der Node nicht doppelt in der Liste stehen.
+  void nodeUmbenennen(const String &alt, const String &neu) {
+    if (alt == neu || !neu.length()) return;
+    if (dmZiel == alt) dmZiel = neu;
+    if (mtBitteWer == alt) mtBitteWer = neu;
+    umbenanntAlt = alt; umbenanntNeu = neu;
+    Gefunden *a = geraetFinden(alt);
+    if (!a) return;
+    if (geraetFinden(neu)) geraete.erase(geraete.begin() + (a - geraete.data()));
+    else a->name = neu;
   }
 
   void sortieren() {

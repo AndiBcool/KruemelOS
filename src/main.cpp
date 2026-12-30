@@ -36,9 +36,10 @@
 #include "audiolab.h"
 #include "morse.h"
 #include "einstsicherung.h"
+#include "neuversion.h"
 #include <Update.h>
 #define FW_NAME    "KrümelOS"       // Name der Firmware (Systemseite, GPX/WiGLE-Kennung als KruemelOS)
-#define FW_VERSION "1.2"            // bei jedem veroeffentlichten Stand erhoehen (spaeter: GitHub-Abgleich)
+#define FW_VERSION "1.3"            // bei jedem veroeffentlichten Stand erhoehen (spaeter: GitHub-Abgleich)
 static void einstellungenAufSd();
 #include "dtmf.h"
 #include "geraeusch.h"
@@ -197,8 +198,8 @@ static const int MENUE_N = sizeof(MENUE) / sizeof(MENUE[0]);
 // System sitzt jetzt in den Einstellungen; "Menü-Stil" waehlt Kacheln <-> Liste.
 // EINST[] dient nur noch als feste Reihenfolge/Laenge; die Beschriftung liefert
 // einstName() zweisprachig. Die Texte hier sind daher nur Platzhalter.
-static const char *EINST[] = { "Licht", "Schrift", "Farben", "Menü-Stil", "Ton", "Krümeltöne", "Akku", "Punkte", "System", "LoRa-Name", "Sprache" };
-static const int EINST_N = 11;
+static const char *EINST[] = { "Licht", "Schrift", "Farben", "Menü-Stil", "Ton", "Krümeltöne", "Akku", "Punkte", "System", "LoRa-Name", "Sprache", "Updates" };
+static const int EINST_N = 12;
 static bool   nameEdit = false;          // LoRa-Name wird gerade getippt
 static String nameNeu;
 // Untermenue "SD-Karte": buendelt Dateibrowser und Web-Zugriff unter einem Menuepunkt.
@@ -323,6 +324,10 @@ static bool     raumAuto = false;           // Kruemel besucht den Raum von selb
 // Wecker (Uhr-Seite). Zeit kommt per WLAN/GPS - ohne gestellte Uhr klingelt nichts.
 static bool     weckerAn = false;
 static int      weckerH = 7, weckerM = 0;
+static NeuVersion neuV;                 // Hinweis auf neue Versionen
+static bool     neuVAn = true;          // Einstellung "Updates"
+static bool     neuVBild = false;       // Hinweis steht gerade auf dem Bildschirm
+static String   neuVText;               // Antwort auf N auf der System-Seite
 static bool     weckerKlingelt = false;
 static uint32_t weckerSeit = 0, weckerPiep = 0, schlummerBis = 0;
 static int      weckerLetzt = -1;           // Tag*1440+Minute: jede Weckzeit nur einmal
@@ -397,6 +402,7 @@ static void einstellungenLaden() {
   kruemelTon  = speicher.getInt("kton", 1) != 0;
   menuStil    = constrain(speicher.getInt("mstil", 0), 0, 2);
   akkuStil    = constrain(speicher.getInt("akku", 0), 0, 1);
+  neuVAn      = speicher.getInt("vinfo", 1) != 0;
   punkteAn    = constrain(speicher.getInt("punkte", 1), 0, 1);
   morseFreq   = constrain(speicher.getInt("mfreq", 700), 300, 1500);
   morse.schwelleFaktor = constrain(speicher.getFloat("msens", 0.5f), 0.2f, 0.85f);
@@ -576,6 +582,7 @@ static const char *einstName(int i) {
     case 8:  return T("System", "System");
     case 9:  return T("LoRa-Name", "LoRa name");
     case 10: return T("Sprache", "Language");
+    case 11: return "Updates";
     default: return "";
   }
 }
@@ -593,6 +600,7 @@ static String einstWert(int i) {
     case 7: return punkteAn ? T("An", "On") : T("Aus", "Off");
     case 8: return ">";                       // System: oeffnet eigene Seite
     case 9: return lora.name();
+    case 11: return neuVAn ? T("An", "On") : T("Aus", "Off");   // nach neuen Versionen schauen
     case 10: return sprache ? "English" : "Deutsch";   // je in eigener Sprache, zum Wiedererkennen
     default: return "";
   }
@@ -939,13 +947,14 @@ static Icon funkMenuIcon(int i)  { static const Icon I[] = { IC_SUBGHZ, IC_RADAR
 static Icon wlanMenuIcon(int i)  { static const Icon I[] = { IC_SEARCH, IC_WLAN, IC_RADAR, IC_NODES, IC_RADAR }; return I[i]; }
 static Icon sdMenuIcon(int i)    { static const Icon I[] = { IC_FOLDER, IC_WLAN, IC_SD }; return I[i]; }
 static Icon gpsMenuIcon(int i)   { static const Icon I[] = { IC_GPS, IC_SAT, IC_KOMPASS, IC_BUDDY }; return I[i]; }
-static Icon einstIcon(int i)     { static const Icon I[] = { IC_BULB, IC_NOTIZ, IC_EINST, IC_EINST, IC_SPEAKER, IC_BUDDY, IC_AKKU, IC_NODES, IC_EINST, IC_LORA, IC_NOTIZ }; return I[i]; }
+static Icon einstIcon(int i)     { static const Icon I[] = { IC_BULB, IC_NOTIZ, IC_EINST, IC_EINST, IC_SPEAKER, IC_BUDDY, IC_AKKU, IC_NODES, IC_EINST, IC_LORA, IC_NOTIZ, IC_WLAN }; return I[i]; }
 // Gelb (An) / grau (Aus) / neutral je Einstellung - unabhaengig vom angezeigten Text.
 static int einstStatus(int i) {
   switch (i) {
     case 4: return ton.staerke == 0 ? 0 : 1;   // Ton: Aus=grau, Leise/Laut=gelb
     case 5: return kruemelTon ? 1 : 0;          // Krümeltöne
     case 7: return punkteAn ? 1 : 0;            // Punkte/Dots
+    case 11: return neuVAn ? 1 : 0;             // Update-Info
     default: return -1;                         // Licht, Schrift, Farben, Menü-Stil, Akku, System, LoRa, Sprache: neutral
   }
 }
@@ -1616,6 +1625,81 @@ static std::vector<String> chatUmbruch(const String &s, const Schrift &sc, int m
 // Gemeinsame Chat-Darstellung (LoRa + ESP-NOW): grosse Sprechblasen mit vollem
 // Zeilenumbruch, von unten gestapelt; Meta (wer/dBm bzw. ich/Uhrzeit) daneben;
 // Scroll ueber scrollOben (Fn+Pfeil), Eingabezeile + Return-Button unten.
+// --- Schnelltexte (Fn+T in jedem Chat): fertige Saetze auswaehlen statt tippen ---
+// Eigene Saetze: /chat/texte.txt auf der SD-Karte, einer je Zeile. Der Text kommt nur in
+// die Eingabezeile, gesendet wird wie immer mit Enter.
+static bool schnellAuf = false, schnellOrt = false;   // schnellOrt: erster Eintrag = eigener Standort (nur LoRa)
+static int  schnellWahl = 0;
+static String schnellMeldung;
+static std::vector<String> schnellTexte;
+static const char *schnellName(int i) { return schnellTexte[i].c_str(); }
+static void schnellOeffnen(bool ort) {
+  schnellTexte.clear();
+  schnellOrt = ort;
+  if (ort) schnellTexte.push_back(T("Mein Standort (GPS)", "My position (GPS)"));
+  const size_t vorne = schnellTexte.size();
+  const String d = sd.leseDatei("/chat/texte.txt");
+  for (int ab = d.startsWith("\xEF\xBB\xBF") ? 3 : 0; ab < (int)d.length() && schnellTexte.size() < 21; ) {
+    int e = d.indexOf('\n', ab); if (e < 0) e = d.length();
+    String z = d.substring(ab, e); z.trim();
+    ab = e + 1;
+    if (z.length() && z.length() <= LoRaFunk::HOECHSTENS) schnellTexte.push_back(z);   // laengere passen in keine Nachricht
+  }
+  if (schnellTexte.size() == vorne) {
+    static const char *DE[] = { "Bin unterwegs", "Bin gleich da", "Alles ok", "Wo bist du?", "Brauche Hilfe!", "Melde mich später", "Ja", "Nein" };
+    static const char *EN[] = { "On my way", "Be there soon", "All good", "Where are you?", "Need help!", "Talk to you later", "Yes", "No" };
+    for (int i = 0; i < 8; i++) schnellTexte.push_back(sprache ? EN[i] : DE[i]);
+  }
+  schnellWahl = 0; schnellMeldung = ""; schnellAuf = true;
+}
+static void schnellSeite() {
+  rahmen(T("Schnelltexte", "Quick texts"), "", schnellMeldung.length() ? schnellMeldung.c_str()
+         : T("Enter einfügen   ESC zurück", "Enter insert   ESC back"));
+  // Wie liste(), aber lange Saetze zweizeilig in kleinerer Schrift statt abgeschnitten.
+  const int n = schnellTexte.size();
+  mit.liste(n, schnellWahl, schnellName, nullptr, nullptr);
+  const Farben &F = farbe();
+  const int sicht = schriftWahl ? 2 : 3, w = W - 16, zeile = (H - KOPF - FUSS) / sicht, th = zeile - 3;
+  const int erste = constrain(schnellWahl - sicht / 2, 0, max(0, n - sicht));
+  for (int i = 0; i < sicht && erste + i < n; i++) {
+    const bool akt = erste + i == schnellWahl;
+    const int y = KOPF + 2 + i * zeile;
+    const uint16_t fg = akt ? F.wahlText : F.text;
+    if (akt) bild.fillRoundRect(6, y, w, th, 7, F.wahl);
+    bild.drawRoundRect(6, y, w, th, 7, akt ? F.info : F.wahl);
+    const String &tx = schnellTexte[erste + i];
+    const Schrift &gr = schrift(), &kl = schriftWahl ? SCHRIFT_MITTEL : SCHRIFT_KLEIN;
+    if (textBreite(bild, gr, tx.c_str()) <= w - 16) { textLinks(bild, gr, tx.c_str(), 14, y + (th + gr.gross) / 2, fg); continue; }
+    const std::vector<String> zl = chatUmbruch(tx, kl, w - 14, 2);
+    if (zl.size() == 1) textLinks(bild, kl, zl[0].c_str(), 14, y + (th + kl.gross) / 2, fg);
+    else for (int k = 0; k < (int)zl.size(); k++) textLinks(bild, kl, zl[k].c_str(), 14, y + th / 2 - 2 + k * (kl.gross + 4), fg);
+  }
+  if (n > sicht) {
+    const int hoehe = H - KOPF - FUSS, b = max(10, hoehe * sicht / n);
+    bild.fillRect(W - 4, KOPF + (hoehe - b) * erste / (n - sicht), 3, b, F.info);
+  }
+}
+// Taste bei offener Auswahl. ziel = Eingabezeile des Chats.
+static void schnellTippen(const Taste &t, String &ziel) {
+  const int n = schnellTexte.size();
+  const char z = t.art == TA_ZEICHEN ? t.grund : 0;
+  schnellMeldung = "";
+  if (z == '`' || z == ',' || t.art == TA_RUECK || !n) { schnellAuf = false; return; }
+  if (z == ';') schnellWahl = (schnellWahl + n - 1) % n;
+  if (z == '.') schnellWahl = (schnellWahl + 1) % n;
+  if (t.art != TA_ENTER && z != '/') return;
+  String neu = schnellTexte[schnellWahl];
+  if (schnellOrt && schnellWahl == 0) {
+    if (!lora.meinFix) { schnellMeldung = T("Noch kein GPS-Standort", "No GPS position yet"); return; }
+    char o[48]; snprintf(o, sizeof o, T("Standort: %.5f, %.5f", "Position: %.5f, %.5f"), lora.meinLat, lora.meinLon);
+    neu = o;
+  }
+  if (ziel.length() && !ziel.endsWith(" ")) neu = " " + neu;
+  if (ziel.length() + neu.length() > LoRaFunk::HOECHSTENS) { schnellMeldung = T("Passt nicht mehr dazu", "No room for that"); return; }
+  ziel += neu;
+  schnellAuf = false;
+}
+
 static void chatZeichnen(const char *titel, const std::vector<String> &verlauf,
                          const String &eingabe, int &scrollOben, int letzteDbm, bool an,
                          const std::vector<uint8_t> *status = nullptr) {
@@ -1706,7 +1790,7 @@ static void chatZeichnen(const char *titel, const std::vector<String> &verlauf,
   }
   bild.drawRoundRect(6, 110, 198, 21, 9, inf);  // Eingabezeile (gross)
   if (eingabe.length() == 0) {
-    textLinks(bild, SCHRIFT_MITTEL, T("Nachricht... (0/60)", "Message... (0/60)"), 12, 125, inf);
+    textLinks(bild, SCHRIFT_KLEIN, T("Fn+T: Schnelltexte", "Fn+T: quick texts"), 12, 124, inf);
   } else {
     String p = eingabe + "_";
     while (p.length() > 1 && textBreite(bild, SCHRIFT_MITTEL, p.c_str()) > 198 - 52) p.remove(0, 1);
@@ -1867,19 +1951,39 @@ static const char *rolleErklaerung(int r) {
 }
 
 // --- Node-Details: Entfernung + Richtungspfeil (mit Bewegungskompass) ---
+// Markierter Node in der Liste. Gemerkt wird der Name, nicht die Zeile: die Liste sortiert sich
+// bei jedem Funkpaket neu, die Markierung bleibt so auf demselben Node.
+static String loraWahl = "";
+static int loraWahlIndex() {
+  const int anz = (int)lora.geraete.size();
+  if (!anz) { loraWahl = ""; lora.geraeteOben = 0; return 0; }
+  if (loraWahl.length() && loraWahl == lora.umbenanntAlt) loraWahl = lora.umbenanntNeu;
+  int i = -1;
+  for (int k = 0; k < anz; k++) if (lora.geraete[k].name == loraWahl) { i = k; break; }
+  if (i < 0) { i = constrain(lora.geraeteOben, 0, anz - 1); loraWahl = lora.geraete[i].name; }
+  if (i < lora.geraeteOben) lora.geraeteOben = i;            // Ausschnitt (3 Zeilen) mitziehen
+  if (i > lora.geraeteOben + 2) lora.geraeteOben = i - 2;
+  lora.geraeteOben = constrain(lora.geraeteOben, 0, max(0, anz - 3));
+  return i;
+}
+static void loraWahlSchritt(int d) {
+  if (lora.geraete.empty()) return;
+  loraWahl = lora.geraete[constrain(loraWahlIndex() + d, 0, (int)lora.geraete.size() - 1)].name;
+}
 static String loraDetail = "";                // Name des geoeffneten Nodes ("" = Liste)
 static void kompassTakt();                    // Def. bei der GPS-Seite
 static void loraDetailZeichnen() {
   const Farben &F = farbe();
   const uint16_t f = F.text, inf = F.info, TILE = bild.color565(43, 47, 56);
   const LoRaFunk::Gefunden *g = lora.geraetFinden(loraDetail);
+  if (!g && loraDetail == lora.umbenanntAlt) { loraDetail = lora.umbenanntNeu; g = lora.geraetFinden(loraDetail); }
   if (!g) { loraDetail = ""; return; }
   char kopf[12]; if (g->wann) snprintf(kopf, sizeof kopf, "%d dBm", g->dbm); else kopf[0] = 0;
   // MeshCore: sagen, ob privat schreiben geht (braucht die Visitenkarte des anderen).
   const char *fuss = lora.dmMoeglich(loraDetail)     ? T("Enter = privat schreiben", "Enter = private message")
                    : lora.kontaktBekannt(loraDetail) ? T("Kein Chat-Gerät  Back", "Not a chat device  Back")
                    : lora.proto == LoRaFunk::P_MESHCORE ? T("Noch keine Visitenkarte", "No advert yet")
-                   : lora.proto == LoRaFunk::P_MESHTASTIC ? T("Noch kein Schlüssel", "No key yet")
+                   : lora.proto == LoRaFunk::P_MESHTASTIC ? (lora.schluesselUnterwegs(loraDetail) ? T("Schlüssel angefragt ...", "Key requested ...") : T("Enter = Schlüssel holen", "Enter = get key"))
                    : T("Back/ESC zurück", "Back/ESC: back");
   rahmen(g->name.c_str(), kopf, fuss);
   const int cx = 46, cy = 77, r = 34;
@@ -2005,11 +2109,12 @@ static void loraSeite() {
       textLinks(bild, SCHRIFT_KLEIN, eigen ? T("von allein alle paar Sekunden.", "every few seconds.") : T("erscheint er hier.", "it shows up here."), 8, 102, inf);
       return;
     }
+    const int wahl = loraWahlIndex();
     for (int k = 0; k < 3; k++) {
       const int i = lora.geraeteOben + k;
       if (i >= (int)lora.geraete.size()) break;
       const LoRaFunk::Gefunden &g = lora.geraete[i];
-      const bool sel = (i == lora.geraeteOben);
+      const bool sel = (i == wahl);
       const int y = 30 + k * 31, h = 27, x = 6, w = W - 12;
       if (sel) bild.fillRoundRect(x, y, w, h, 7, F.wahl);
       bild.drawRoundRect(x, y, w, h, 7, sel ? inf : F.wahl);
@@ -2037,6 +2142,7 @@ static void loraSeite() {
   }
 
   // --- Chat: gemeinsame Darstellung (Titel je Modus) ---
+  if (schnellAuf) { schnellSeite(); return; }
   String ctitel = eigen ? String("LoRa - Chat") : (String("LoRa - ") + LoRaFunk::protoName(lora.proto));
   if (lora.dmZiel.length()) ctitel = String(T("Privat: ", "Private: ")) + lora.dmZiel.substring(0, 14);
   else if (lora.proto == LoRaFunk::P_MESHCORE && lora.mcKanalAktiv > 0 && lora.mcKanalAktiv < (int)lora.mcKanaele.size())
@@ -2098,6 +2204,7 @@ static void espnowSeite() {
   if (espnow.zielGesetzt) snprintf(titel, sizeof titel, "Chat: %s", espnow.zielName.c_str());
   else                    snprintf(titel, sizeof titel, T("Chat: alle", "Chat: all"));
   // an=false: kein grüner "AN"-Punkt (Status zeigt der ESP-NOW-Chip oben rechts)
+  if (schnellAuf) { schnellSeite(); return; }
   chatZeichnen(titel, espnow.verlauf, espnow.eingabe, espnowChatOben, espnow.letzteDbm, false);
 }
 
@@ -2163,6 +2270,53 @@ static void updAusfuehren() {
   updZustand = 3;
 }
 
+// Hinweis auf eine neue Version. Installiert wird nichts, das macht der Nutzer selbst.
+static void neuVSeite() {
+  const uint16_t f = farbe().text, inf = farbe().info;
+  rahmen(T("Neues Update", "New update"), "v" FW_VERSION, T("Enter ok", "Enter ok"));
+  textLinks(bild, SCHRIFT_GROSS, (String(FW_NAME " ") + neuV.text).c_str(), 8, 52, farbe().wahl);
+  textLinks(bild, SCHRIFT_KLEIN, T("ist da. Infos und Download:", "is out. Info and download:"), 8, 72, inf);
+  textLinks(bild, SCHRIFT_KLEIN, "andibcool.github.io/KruemelOS", 8, 88, f);
+  textLinks(bild, SCHRIFT_KLEIN, T("Aus: Einstellungen, Updates", "Turn off: Settings, Updates"), 8, 108, inf);
+}
+// Von selbst: einmal nach dem Verbinden, dann hoechstens taeglich. Nur im ruhenden Hauptmenue,
+// damit Funk, Musik und Zweitbildschirm nicht um den Arbeitsspeicher streiten.
+static bool neuVTakt() {
+  static uint32_t wlanSeit = 0;
+  static uint8_t vorher = NeuVersion::NIE;
+  const uint32_t jetzt = millis();
+  if (!wlan.verbunden()) wlanSeit = 0;
+  else if (!wlanSeit) wlanSeit = jetzt ? jetzt : 1;
+  const bool ruhig = seite == S_MENUE && jetzt - letzteEingabe > 3000;
+  const uint32_t pause = neuV.zustand == NeuVersion::FEHLER ? 3600000UL : 86400000UL;
+  if (neuVAn && ruhig && wlanSeit && jetzt - wlanSeit > 20000 && neuV.zustand != NeuVersion::LAEUFT
+      && (neuV.zustand == NeuVersion::NIE || jetzt - neuV.wann > pause)
+      && !mp3.belegt && !web.laeuft && !lora.an && !wlan.beschaeftigt())
+    neuV.starten(FW_VERSION);
+  const uint8_t z = neuV.zustand;
+  bool neu = false;
+  if (z != vorher) {
+    if (vorher == NeuVersion::LAEUFT && neuVText.length())
+      neuVText = z == NeuVersion::AKTUELL ? T("Ist aktuell", "Up to date") : z == NeuVersion::NEU ? "" : T("Keine Antwort", "No answer");
+    vorher = z; neu = true;
+  }
+  // Kruemel sagt Bescheid und erinnert alle 30 Minuten wieder daran, solange das Update aussteht.
+  // Die Seite mit Version und Adresse kommt je Version nur beim ersten Mal von selbst dazu.
+  static uint32_t gesagtAb = 0;
+  static bool seiteFolgt = false;
+  const bool passt = ruhig || (seite == S_BUDDY && jetzt - letzteEingabe > 3000);
+  if (neuVAn && !neuVBild && z == NeuVersion::NEU && boteStufe == 0 && !nachrichtNeu) {
+    if (seiteFolgt && ruhig && jetzt - gesagtAb > 6000) {
+      seiteFolgt = false;
+      if (speicher.getString("vgesehen", "") != neuV.text) { neuVBild = true; neu = true; }
+    } else if (passt && (!gesagtAb || jetzt - gesagtAb > 30 * 60000UL)) {
+      boteText = T("Neues Update!", "New update!"); boteStufe = 1;
+      gesagtAb = jetzt; seiteFolgt = true; neu = true;
+    }
+  }
+  return neu;
+}
+
 static void systemSeite() {
   if (updZustand) {
     const uint16_t f = farbe().text, inf = farbe().info;
@@ -2184,7 +2338,7 @@ static void systemSeite() {
     }
     return;
   }
-  rahmen("System", "v" FW_VERSION, T("U Update von SD  ESC zurück", "U update from SD  ESC back"));
+  rahmen("System", "v" FW_VERSION, T("N Version?  U von SD  ESC", "N version?  U from SD  ESC"));
   const uint16_t f = farbe().text, inf = farbe().info;
   const uint32_t sek = millis() / 1000;
   char t[40];
@@ -2195,8 +2349,13 @@ static void systemSeite() {
   // Links (bis x ~137): Firmware-Name gross, darunter wofuer, dann Messwerte.
   const Schrift &ns = textBreite(bild, SCHRIFT_GROSS, FW_NAME) <= 128 ? SCHRIFT_GROSS : SCHRIFT_MITTEL;
   textLinks(bild, ns, FW_NAME, 8, 50, farbe().wahl);
-  textLinks(bild, SCHRIFT_KLEIN, T("Firmware für", "Firmware for"), 8, 70, inf);
-  textLinks(bild, SCHRIFT_KLEIN, "Cardputer ADV", 8, 82, inf);
+  if (neuV.zustand == NeuVersion::NEU) {
+    textLinks(bild, SCHRIFT_KLEIN, (String(T("Neu: v", "New: v")) + neuV.text).c_str(), 8, 70, farbe().wahl);
+    textLinks(bild, SCHRIFT_KLEIN, T("N = mehr dazu", "N = details"), 8, 82, inf);
+  } else {
+    textLinks(bild, SCHRIFT_KLEIN, T("Firmware für", "Firmware for"), 8, 70, inf);
+    textLinks(bild, SCHRIFT_KLEIN, neuVText.length() ? neuVText.c_str() : "Cardputer ADV", 8, 82, neuVText.length() ? farbe().wahl : inf);
+  }
   // "Läuft" zuerst: seine Umlaut-Punkte brauchen Luft nach oben (sonst kleben sie an der Zeile darueber).
   snprintf(t, sizeof t, T("Läuft: %u:%02u min", "Uptime: %u:%02u min"), (unsigned)(sek / 60), (unsigned)(sek % 60));
   textLinks(bild, SCHRIFT_KLEIN, t, 8, 96, f);
@@ -3446,19 +3605,30 @@ static uint8_t nfcEmuState = 255;   // zuletzt angezeigter Emulations-Zustand
 enum NfcFile : uint8_t { NF_AUS, NF_DATEI };   // Dump-Datei-Browser auf der NFC-Seite
 static NfcFile nfcFile = NF_AUS;
 // NFC-Startmenue: Lesen (NFC-A), Card Check, NFC-B, NFC-F, NFC-V (je eigener Eintrag).
-enum NfcModus : uint8_t { NM_MENU, NM_LESEN, NM_CARD, NM_B, NM_F, NM_V };   // Reihenfolge wie im Menue
+enum NfcModus : uint8_t { NM_MENU, NM_LESEN, NM_CARD, NM_KRUEMEL, NM_B, NM_F, NM_V };   // Reihenfolge wie im Menue
 static NfcModus nfcModus = NM_MENU;
 static int  nfcMenuWahl = 0;
 static bool nfcCcAuto = false;            // Card Check fuer die aufgelegte Karte schon gestartet
-static const char *NFC_MENU_TITEL[] = { "Karte lesen", "Card Check", "NFC-B Karten", "NFC-F FeliCa", "NFC-V ISO15693" };
-static const int NFC_MENU_N = 5;
-static const char *NFC_MENU_TITEL_EN[] = { "Read card", "Card Check", "NFC-B cards", "NFC-F FeliCa", "NFC-V ISO15693" };
+static const char *NFC_MENU_TITEL[] = { "Karte lesen", "Card Check", "Krümelfutter", "NFC-B Karten", "NFC-F FeliCa", "NFC-V ISO15693" };
+static const int NFC_MENU_N = 6;
+static const char *NFC_MENU_TITEL_EN[] = { "Read card", "Card Check", "Feed Krümel", "NFC-B cards", "NFC-F FeliCa", "NFC-V ISO15693" };
 static const char *nfcMenuName(int i) { return sprache ? NFC_MENU_TITEL_EN[i] : NFC_MENU_TITEL[i]; }
 static int nfcFileWahl = 0;
 static bool nfcInfo = false;              // Detailseite offen (Anzeige eingefroren, Feld wird nicht abgefragt)
 static int  nfcInfoAb = 0;
 static const int NFC_INFO_ZEILEN = 2;
 static bool nfcAndere() { return nfcModus >= NM_B; }
+// Kruemel-Aufkleber: ein NTAG mit einem Link auf die KruemelOS-Seite, der auf #gurke oder
+// #streicheln endet. So kann ihn auch jede Handy-App beschreiben, und das Handy oeffnet die Seite.
+static const char *KRUEMEL_LINK = "https://andibcool.github.io/KruemelOS/#";
+static const char *KRUEMEL_ART[] = { "gurke", "streicheln" };
+static const char *kruemelTagName(int i) { return i == 0 ? T("Gurke", "Cucumber") : T("Streicheln", "Petting"); }
+static bool nfcDumpOffen = false;         // Dump angefordert, Speichern steht noch aus
+static bool nfcKMachen = false;           // Auswahl "Aufkleber machen" offen
+static int  nfcKWahl = 0;
+static bool nfcKGelesen = false;          // aufliegender Aufkleber wurde schon ausgewertet
+static uint8_t nfcKVersuch = 0;
+static String nfcKText;                   // Ergebnis zum aufliegenden Aufkleber
 static bool nfcInhalt = false;            // Seite "Inhalt" offen (eingefroren wie nfcInfo)
 static int  nfcInhaltAb = 0;
 struct NfcZeile { bool kopf; String text; };
@@ -3627,6 +3797,42 @@ static void nfcAndereSeite() {
   textLinks(bild, tf, nfc.andereTyp.c_str(), 8, 104, f);
 }
 
+// Kruemel mit Aufklebern fuettern und streicheln. W macht einen neuen Aufkleber.
+static void nfcKruemelSeite() {
+  const uint16_t f = farbe().text, inf = farbe().info;
+  if (nfcKMachen) {
+    rahmen(T("Aufkleber machen", "Make a sticker"), "", nfcTextMeldung.length() ? nfcTextMeldung.c_str()
+           : T("Enter überschreibt ihn   ESC", "Enter overwrites it   ESC"));
+    liste(2, nfcKWahl, kruemelTagName, nullptr, IC_BUDDY);
+    return;
+  }
+  rahmen(T("Krümelfutter", "Feed Krümel"), "", nfc.meldung.length() ? nfc.meldung.c_str()
+         : T("W Aufkleber machen   ESC", "W make a sticker   ESC"));
+  if (nfcKText.length()) { textUmbruch(SCHRIFT_MITTEL, nfcKText, 8, 52, f); return; }
+  textLinks(bild, SCHRIFT_MITTEL, T("Aufkleber auflegen", "Place a sticker"), 8, 52, f);
+  textUmbruch(SCHRIFT_KLEIN, T("Krümel frisst die Gurke oder lässt sich streicheln. Noch keinen Aufkleber? Mit W aus einem NTAG machen.",
+                              "Krümel eats the cucumber or enjoys being petted. No sticker yet? Press W to make one from an NTAG."), 8, 74, inf);
+}
+// Inhalt eines aufgelegten Aufklebers auswerten.
+static void nfcKruemelInhalt() {
+  if (nfc.inhaltErg == -3 && nfcKVersuch < 3) { nfcKVersuch++; nfcKGelesen = false; return; }   // verwackelt: nochmal
+  int art = -1;
+  for (const auto &e : nfc.inhalt)
+    if (e.art == ndeftext::LINK)
+      for (int i = 0; i < 2; i++) if (String(KRUEMEL_LINK) + KRUEMEL_ART[i] == e.wert.c_str()) art = i;
+  nfc.inhalt.clear();
+  if (art < 0) {
+    nfcKText = nfc.inhaltErg == -3 ? T("Lesen fehlgeschlagen. Nochmal auflegen.", "Read failed. Place it again.")
+                                   : T("Das ist kein Krümel-Aufkleber. Mit W kannst du einen machen.", "Not a Krümel sticker. Press W to make one.");
+    return;
+  }
+  // Ab zu Kruemel: dort sieht man ihn fressen. Es gelten dieselben Grenzen wie bei den Tasten F und S.
+  nfc.beenden(); nfcDumpOffen = false; nfcModus = NM_MENU;
+  buddyRaum = raumFragen = false; kammer = K_AUS;
+  seite = S_BUDDY;
+  if (art == 0) buddy.fuettern(); else buddy.streicheln();
+}
+
 static void nfcSeite() {
   const uint16_t f = farbe().text, inf = farbe().info;
   if (!nfc.bereit) {
@@ -3669,6 +3875,7 @@ static void nfcSeite() {
   if (nfcSchreib) { nfcSchreibSeite(); return; }
   if (nfcInhalt) { nfcInhaltSeite(); return; }
   if (nfcInfo) { nfcInfoSeite(); return; }
+  if (nfcModus == NM_KRUEMEL) { nfcKruemelSeite(); return; }
   if (nfcAndere()) { nfcAndereSeite(); return; }
   // Card Check: eigene Bankkarte - nur Netz, Name, letzte 4 Ziffern, Ablauf.
   // Nichts davon wird gespeichert; Karte weg = Anzeige weg.
@@ -4517,6 +4724,7 @@ static void zweitSeite() {
 static uint8_t zweitAnsicht() {
   if (weckerKlingelt) return KS_LISTE;
   if (seite == S_BUDDY) return KS_KRUEMEL;
+  if (schnellAuf) return KS_LISTE;
   if (seite == S_GPS && gpsAnsicht != GA_MENUE) return KS_GPS;
   if (seite == S_LORA && lora.an && lora.ansicht == LoRaFunk::CHAT && (lora.proto == LoRaFunk::P_EIGEN || !loraMenue)) return KS_CHAT;
   if (seite == S_SUBGHZ && funk.bereit && funkScreen == FUNK_RSSI) return KS_PEGEL;
@@ -4678,6 +4886,7 @@ static void zeichnen() {
   if (zweit.an) mit.beginn(zweit, &bild, KOPF, H, farbe().wahlText, zweit.verbunden() && !geheim && zweitAnsicht() == KS_LISTE);
   if (zweit.an && geheim) mit.geheim(zweit, "KrümelOS", T("Diese Seite zeigt nur der Cardputer.", "Only the Cardputer shows this page."));
   if (weckerKlingelt) { weckerBild(); mit.ende(); bild.pushSprite(0, 0); return; }
+  if (neuVBild) { neuVSeite(); mit.ende(); bild.pushSprite(0, 0); return; }
   switch (seite) {
     case S_MENUE:
       if (uhrzeit(zeit)) strftime(pos, sizeof pos, "%H:%M", &zeit);
@@ -4810,6 +5019,10 @@ static void einstellungAendern(int richtung) {
       sprache = 1 - sprache;                  // Deutsch <-> English, sofort wirksam
       speicher.putInt("sprache", sprache);
       break;
+    case 11:
+      neuVAn = !neuVAn;                       // nach neuen Versionen schauen
+      speicher.putInt("vinfo", neuVAn ? 1 : 0);
+      break;
     default: break;                           // 8 = System: nichts aendern
   }
 }
@@ -4879,7 +5092,6 @@ static void irSpeichern() {               // als Flipper-.ir, damit "SD: .ir abs
   ir.meldung = p.length() ? T("Gespeichert: ", "Saved: ") + p : T("SD-Karte prüfen", "Check SD card");
 }
 
-static bool nfcDumpOffen = false;   // Dump angefordert, Speichern steht noch aus
 
 static void nfcSpeichern() {
   String inhalt;
@@ -5097,7 +5309,7 @@ static void loraTippen(const Taste &t) {
       if (t.art == TA_ENTER || rechts) {
         loraMenue = false; lora.meldung = ""; lora.dmZiel = "";
         lora.ansicht = loraMenueWahl == 1 ? LoRaFunk::GERAETE : LoRaFunk::CHAT;
-        lora.geraeteOben = 0; loraChatOben = 0;
+        lora.geraeteOben = 0; loraWahl = ""; loraChatOben = 0;
       }
       return;
     }
@@ -5106,7 +5318,7 @@ static void loraTippen(const Taste &t) {
       else if (t.art == TA_ENTER && lora.dmMoeglich(loraDetail)) {   // MeshCore: privat schreiben
         lora.dmZiel = loraDetail; loraDetail = "";
         lora.ansicht = LoRaFunk::CHAT; loraChatOben = 0; lora.meldung = "";
-      }
+      } else if (t.art == TA_ENTER) lora.schluesselHolen(loraDetail);   // Meshtastic: Schluessel fehlt noch
       return;
     }
     if (esc && lora.dmZiel.length()) {  // Privat-Chat verlassen -> zurueck zur Node-Liste
@@ -5116,14 +5328,16 @@ static void loraTippen(const Taste &t) {
     if (t.art == TA_TAB) {              // zwischen Chat und Node-Liste wechseln
       lora.dmZiel = "";
       lora.ansicht = (lora.ansicht == LoRaFunk::GERAETE) ? LoRaFunk::CHAT : LoRaFunk::GERAETE;
-      lora.geraeteOben = 0; loraChatOben = 0; return;
+      lora.geraeteOben = 0; loraWahl = ""; loraChatOben = 0; return;
     }
     if (lora.ansicht == LoRaFunk::GERAETE) {   // Node-Liste blaettern
-      if (t.art == TA_ENTER && !lora.geraete.empty()) { loraDetail = lora.geraete[lora.geraeteOben].name; return; }
-      if (t.art == TA_ZEICHEN && t.grund == ';') lora.geraeteOben = max(0, lora.geraeteOben - 1);
-      if (t.art == TA_ZEICHEN && t.grund == '.') lora.geraeteOben = min(max(0, (int)lora.geraete.size() - 3), lora.geraeteOben + 1);
+      if (t.art == TA_ENTER && !lora.geraete.empty()) { loraDetail = lora.geraete[loraWahlIndex()].name; return; }
+      if (t.art == TA_ZEICHEN && t.grund == ';') loraWahlSchritt(-1);
+      if (t.art == TA_ZEICHEN && t.grund == '.') loraWahlSchritt(1);
       return;
     }
+    if (schnellAuf) { schnellTippen(t, lora.eingabe); return; }
+    if (fnAn && t.art == TA_ZEICHEN && t.grund == 't') { schnellOeffnen(true); return; }
     if (fnAn && t.art == TA_ZEICHEN) {  // Chat blaettern
       if (t.grund == ';') { loraChatOben++;                          return; }
       if (t.grund == '.') { loraChatOben = max(0, loraChatOben - 1);  return; }
@@ -5144,12 +5358,16 @@ static void loraTippen(const Taste &t) {
     return;
   }
   if (loraDetail.length()) { if (zurueck) loraDetail = ""; return; }     // Geraete-Details offen
+  if (lora.ansicht == LoRaFunk::CHAT) {                                  // Schnelltexte
+    if (schnellAuf) { schnellTippen(t, lora.eingabe); return; }
+    if (fnAn && t.art == TA_ZEICHEN && t.grund == 't') { schnellOeffnen(true); return; }
+  }
   if ((esc && fnAn) || (zurueck && lora.ansicht != LoRaFunk::CHAT)) { lora.beenden(); gps.beenden(); seite = S_MENUE; return; }
-  if (t.art == TA_TAB) { lora.ansicht = (LoRaFunk::Ansicht)((lora.ansicht + 1) % 3); lora.geraeteOben = 0; loraChatOben = 0; return; }
+  if (t.art == TA_TAB) { lora.ansicht = (LoRaFunk::Ansicht)((lora.ansicht + 1) % 3); lora.geraeteOben = 0; loraWahl = ""; loraChatOben = 0; return; }
   if (lora.ansicht == LoRaFunk::GERAETE) {
-    if (t.art == TA_ENTER && !lora.geraete.empty()) { loraDetail = lora.geraete[lora.geraeteOben].name; return; }
-    if (t.art == TA_ZEICHEN && t.grund == ';') lora.geraeteOben = max(0, lora.geraeteOben - 1);
-    if (t.art == TA_ZEICHEN && t.grund == '.') lora.geraeteOben = min(max(0, (int)lora.geraete.size() - 3), lora.geraeteOben + 1);
+    if (t.art == TA_ENTER && !lora.geraete.empty()) { loraDetail = lora.geraete[loraWahlIndex()].name; return; }
+    if (t.art == TA_ZEICHEN && t.grund == ';') loraWahlSchritt(-1);
+    if (t.art == TA_ZEICHEN && t.grund == '.') loraWahlSchritt(1);
     return;
   }
   // Chat: Fn + Pfeil-hoch/runter blaettert durch aeltere Nachrichten.
@@ -5170,6 +5388,10 @@ static void loraTippen(const Taste &t) {
 static void espnowTippen(const Taste &t) {
   // ESC: im Chat zurück zur Geräteliste, in der Geräteliste raus ins Hauptmenü.
   const bool escDa = (t.art == TA_ZEICHEN && t.grund == '`');
+  if (espnow.an && espnow.ansicht == EspNowFunk::CHAT) {               // Schnelltexte
+    if (schnellAuf) { schnellTippen(t, espnow.eingabe); return; }
+    if (fnAn && t.art == TA_ZEICHEN && t.grund == 't') { schnellOeffnen(false); return; }
+  }
   if (escDa) {
     if (!espnow.an) { espnow.beenden(); seite = S_ESPMENU; return; }
     if (espnow.ansicht == EspNowFunk::CHAT) {        // Chat -> Geräteliste (sucht wieder)
@@ -5645,13 +5867,30 @@ static void tasteVerarbeiten(const Taste &t) {
     if (nfcModus == NM_MENU) {
       if (hoch)   nfcMenuWahl = (nfcMenuWahl - 1 + NFC_MENU_N) % NFC_MENU_N;
       if (runter) nfcMenuWahl = (nfcMenuWahl + 1) % NFC_MENU_N;
-      if (enter || rechts) { nfcModus = (NfcModus)(NM_LESEN + nfcMenuWahl); nfcInfo = false; nfc.ccLoeschen(); nfcCcAuto = false; nfc.meldung = ""; }
+      if (enter || rechts) { nfcModus = (NfcModus)(NM_LESEN + nfcMenuWahl); nfcInfo = false; nfc.ccLoeschen(); nfcCcAuto = false; nfc.meldung = ""; nfcKMachen = nfcKGelesen = nfc.schreibFertig = false; nfcKVersuch = 0; nfcKText = nfcTextMeldung = ""; }
       if (zurueck || links) { nfc.beenden(); nfcDumpOffen = false; seite = S_MENUE; }
       return;
     }
     if (nfcModus == NM_CARD) {
       if ((z == 'c' || z == 'C') && nfc.karteDa && (nfc.sak & 0x20)) { nfc.ccLoeschen(); nfc.ccStart = true; }
       if (zurueck || links) { nfc.ccStart = false; nfc.ccLoeschen(); nfcModus = NM_MENU; }
+      return;
+    }
+    if (nfcModus == NM_KRUEMEL) {
+      nfcTextMeldung = "";
+      if (!nfcKMachen) {
+        if (z == 'w') { nfc.auftraegeLoeschen(); nfcKMachen = true; nfcKText = ""; }
+        if (zurueck || links) { nfc.auftraegeLoeschen(); nfcModus = NM_MENU; nfc.meldung = ""; }
+        return;
+      }
+      if (hoch || runter) nfcKWahl = 1 - nfcKWahl;
+      if (enter && nfcAufkleberDa()) {
+        nfc.schreibInhalt = String(KRUEMEL_LINK) + KRUEMEL_ART[nfcKWahl];
+        nfcSchreibStart();
+        nfcKMachen = false;
+      }
+      if (zurueck || links) nfcKMachen = false;
+      nfcKGelesen = nfc.karteDa;                      // erst nach neuem Auflegen auswerten
       return;
     }
     if (nfcInhalt) {                        // lesbarer Inhalt: blaettern, zurueck
@@ -5859,7 +6098,13 @@ static void tasteVerarbeiten(const Taste &t) {
       if (zurueck || links || enter) updZustand = 0;
     } else if (updZustand == 0) {
       if (z == 'u' || z == 'U') updSuchen();
-      else if (zurueck || links) seite = S_EINST;   // System sitzt unter Einstellungen
+      else if (z == 'n') {                          // nach neuer Version schauen
+        if (neuV.zustand == NeuVersion::NEU) neuVBild = true;
+        else if (neuV.zustand == NeuVersion::LAEUFT) {}
+        else if (!wlan.verbunden()) neuVText = T("Kein WLAN", "No Wi-Fi");
+        else neuVText = neuV.starten(FW_VERSION) ? T("Suche ...", "Checking ...") : T("RAM ist knapp", "Low on RAM");
+      }
+      else if (zurueck || links) { neuVText = ""; seite = S_EINST; }   // System sitzt unter Einstellungen
     }
   } else if (seite == S_MP3) {
     const int n = mp3.dateien.size();
@@ -5913,6 +6158,11 @@ static void tasteDruck(const Taste &t) {
     weckerAus();
     return;
   }
+  if (neuVBild) {                        // Hinweis auf neue Version gelesen
+    neuVBild = false;
+    speicher.putString("vgesehen", neuV.text);
+    return;
+  }
   tasteVerarbeiten(t);
   letzteEingabe = millis();
   if (zweit.an) zweit.aktivitaet();
@@ -5931,6 +6181,7 @@ static bool tippNurHier() {
     case S_IR:     return irFile == IRF_KNOPF || (irFile == IRF_AUS && ir.modus != Infrarot::HAUPT && ir.markeOffen);
     case S_SUBGHZ: return funkScreen == FUNK_FILE && funkFileWahl < (int)flip.eintraege.size() && !flip.eintraege[funkFileWahl].ordner;
     case S_LORA:   return lora.proto != LoRaFunk::P_EIGEN && loraMenue && !loraKanaele && loraMenueWahl >= 2 && !(loraMc() && loraMenueWahl == 2);   // Rolle, Visitenkarte
+    case S_NFC:    return nfcModus == NM_KRUEMEL && nfcKMachen;          // beschreibt den Aufkleber
     case S_BT:     return btScreen == BT_MENU && btMenuWahl == 2;        // Beacon sendet sofort
     case S_SDMENU: return sdMenueWahl == 2;                              // USB-Speicher: danach folgt ein Neustart
     default:       return false;
@@ -6081,6 +6332,7 @@ void loop() {
 
   // Sicherung: Mikro aus, falls man das Audio Lab auf anderem Weg verlassen hat.
   if (audioLab.aktiv && seite != S_AUDIO) { if (recAktiv) recStop(); audioLab.beenden(); alMicWunsch = false; }
+  if (schnellAuf && seite != S_LORA && seite != S_ESPNOW) schnellAuf = false;
   if (espnow.an && seite != S_ESPNOW) espnow.beenden();   // Sicherung: ESP-NOW/WLAN aus
 
   bool neu = false;
@@ -6232,6 +6484,7 @@ void loop() {
     if (abs(p - akku) >= 2) { akku = p; neu = true; }
   }
 
+  if (neuVTakt()) neu = true;
   wlan.autoTakt();             // Start-Autoconnect im Hintergrund abwickeln (nicht blockierend)
   if (wlan.takt()) {
     if (seite == S_WLANANA) wlanOffenSammeln();
@@ -6302,6 +6555,21 @@ void loop() {
     const bool nfcDa = nfc.karteDa || nfc.andereDa;
     if (nfcDa && !nfcWar) buddy.finden(8);
     nfcWar = nfcDa;
+    // Kruemel-Aufkleber: aufgelegten NTAG einmal lesen.
+    if (nfcModus == NM_KRUEMEL && !nfcKMachen) {
+      if (!nfc.karteDa) { if (nfcKGelesen) nfcKVersuch = 0; nfcKGelesen = false; }
+      else if (!nfcKGelesen && !nfc.auftragOffen()) {
+        nfcKGelesen = true; nfcKText = nfc.meldung = ""; neu = true;
+        if (nfc.sak == 0) nfc.auftrag(nfc.inhaltStart);
+        else nfcKText = T("Nur NTAG-Aufkleber gehen hier.", "Only NTAG stickers work here.");
+      }
+      if (nfc.schreibFertig) {
+        nfc.schreibFertig = false; neu = true;
+        nfcKText = nfc.schreibErg == 1  ? T("Fertig! Aufkleber wegnehmen und wieder auflegen.", "Done! Lift the sticker and place it again.")
+                 : nfc.schreibErg == -3 ? T("Schreiben fehlgeschlagen. Ruhig auflegen, nochmal W.", "Write failed. Hold still and press W again.")
+                 : T("Dieser Aufkleber geht nicht (NTAG nötig).", "This sticker won't work (NTAG needed).");
+      }
+    }
     // Card Check: aufgelegte Bankkarte einmal automatisch pruefen.
     if (nfcModus == NM_CARD) {
       if (!nfc.karteDa) nfcCcAuto = false;
@@ -6313,7 +6581,7 @@ void loop() {
     if (funkScreen == FUNK_SCAN) { funk.scanSchritt(); neu = true; }
   }
   if (nfc.schreibFertig && nfc.schreibErg == 1 && nfcPass.length()) nfcWlanVergessen();   // geschrieben: Passwort nicht behalten
-  if (nfc.inhaltFertig) { nfc.inhaltFertig = false; if (seite == S_NFC && nfcModus == NM_LESEN) nfcInhaltZeigen(); neu = true; }
+  if (nfc.inhaltFertig) { nfc.inhaltFertig = false; if (seite == S_NFC && nfcModus == NM_LESEN) nfcInhaltZeigen(); else if (seite == S_NFC && nfcModus == NM_KRUEMEL && !nfcKMachen) nfcKruemelInhalt(); neu = true; }
   if (nfcDumpOffen && nfc.dumpFertig) { nfcDumpOffen = false; nfcDumpSpeichern(); neu = true; }
   if (seite == S_GPS) {
     gps.takt();
