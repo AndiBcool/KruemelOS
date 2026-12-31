@@ -51,6 +51,7 @@ public:
     return &g;
   }
 
+  void wahlFarbe(uint16_t f) { gewaehlt = f; }      // Schriftfarbe der gewaehlten Zeile auf dieser Seite
   // Ein Menue uebergibt seine Zeilen. Mehr als ZEILEN: Ausschnitt um die Auswahl.
   void liste(int anzahl, int wahl, const char *(*name)(int), String (*wert)(int), int (*status)(int)) {
     if (selbst && z && wahl >= 0 && wahl < anzahl) {

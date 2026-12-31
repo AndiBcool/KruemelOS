@@ -41,7 +41,7 @@ Vor einem Update die Hinweise beim Release lesen, dort steht, wie Krümels Stand
 | **Buddy** | Meerschweinchen Krümel: füttern, streicheln, Level, Trophäen, Geheimraum mit Spiel, Fundstücken und Tagebuch. Lässt sich auch mit NFC-Aufklebern füttern und streicheln (NFC > Krümelfutter). Krümel freut sich über gefundene Geräte und Netze. |
 | **Notizen** | Texte tippen und auf der SD-Karte speichern |
 | **SD-Karte** | Dateien ansehen, Datei-Transfer im Browser (WLAN oder eigener Hotspot), als USB-Stick am PC |
-| **Einstellungen** | Deutsch/Englisch, Helligkeit, große oder riesige Schrift, Farben, drei Menü-Stile, Ton, Firmware-Update von der SD-Karte, Hinweis auf neue Versionen, an die Krümel alle 30 Minuten erinnert (bei WLAN-Verbindung wird dafür höchstens einmal täglich die Versionsliste auf GitHub abgefragt, abschaltbar unter „Updates“) |
+| **Einstellungen** | Deutsch/Englisch, Helligkeit, große oder riesige Schrift, Farbschema Dunkel oder Hell, drei Menü-Stile, Ton, Firmware-Update von der SD-Karte, Hinweis auf neue Versionen, an die Krümel alle 30 Minuten erinnert (bei WLAN-Verbindung wird dafür höchstens einmal täglich die Versionsliste auf GitHub abgefragt, abschaltbar unter „Updates“) |
 
 ## Zweitbildschirm (optional)
 
@@ -64,10 +64,14 @@ bei Bluetooth weiterlaufen. Der Kabelbetrieb ist eingebaut, aber am Gerät noch 
 
 | | |
 |:---:|:---:|
-| <img src="docs/bilder/menue.png" width="360"><br>**Hauptmenü** – ein großes Feld pro Funktion, mit den Pfeiltasten blättern, Enter öffnet. Unten läuft ein kleiner Krümel mit. | <img src="docs/bilder/menue_kacheln.png" width="360"><br>**Menü als Kacheln** – alternativer Menü-Stil: Symbol links, Name rechts, Auswahl gelb. |
-| <img src="docs/bilder/menue_kruemel.png" width="360"><br>**Besuch im Menü** – wenn man eine Weile nichts drückt, schaut Krümel vorbei und sagt etwas. | <img src="docs/bilder/buddy.png" width="360"><br>**Buddy-Seite** – Krümel in seinem Zimmer, mit Level, Erfahrung, Hunger und Laune. Füttern mit `F`, streicheln mit `S`. |
-| <img src="docs/bilder/geheimraum.png" width="360"><br>**Krümels Geheimraum** – ab Level 4: Gurkenfangen-Spiel, Fundstücke und Tagebuch. | <img src="docs/bilder/musik.png" width="360"><br>**Musik** – spielt MP3, WAV und FLAC von der SD-Karte (Ordner `/Musik`). |
-| <img src="docs/bilder/einstellungen.png" width="360"><br>**Einstellungen** – links die Einstellung, rechts der Wert. Gelb = an, grau = aus. | <img src="docs/bilder/system.png" width="360"><br>**System** – Version, freier Speicher, Laufzeit, Akku und Update von der SD-Karte. |
+| <img src="docs/bilder/start.png" width="360"><br>**Startbild** – Krümel begrüßt dich, unten siehst du, was schon bereit ist. | <img src="docs/bilder/menue.png" width="360"><br>**Hauptmenü** – ein großes Feld pro Funktion, mit Neuigkeiten direkt im Feld. Blättern mit den Pfeiltasten, Enter öffnet. |
+| <img src="docs/bilder/menue_kacheln.png" width="360"><br>**Menü als Kacheln** – alternativer Menü-Stil: Symbol links, Name rechts, Auswahl gelb. | <img src="docs/bilder/menue_kruemel.png" width="360"><br>**Besuch im Menü** – wenn man eine Weile nichts drückt, schaut Krümel vorbei und sagt etwas. |
+| <img src="docs/bilder/suche.png" width="360"><br>**WLAN-Suche** – Netze erscheinen schon während der Suche. Je näher an der Mitte, desto stärker das Signal. | <img src="docs/bilder/netze.png" width="360"><br>**Netzliste** – Schloss für geschützte Netze, Balken für die Signalstärke. |
+| <img src="docs/bilder/gps.png" width="360"><br>**GPS-Suche** – zeigt, wie viele der vier nötigen Satelliten gut empfangen werden. | <img src="docs/bilder/uhr.png" width="360"><br>**Uhr** – die Landschaft wechselt mit der Tageszeit. |
+| <img src="docs/bilder/wecker.png" width="360"><br>**Wecker** – klingelt mit Bild und Ton, `S` schlummert fünf Minuten. | <img src="docs/bilder/musik.png" width="360"><br>**Musik** – spielt MP3, WAV und FLAC von der SD-Karte (Ordner `/Musik`). |
+| <img src="docs/bilder/buddy.png" width="360"><br>**Buddy-Seite** – Krümel in seinem Zimmer, mit Level, Erfahrung, Hunger und Laune. Füttern mit `F`, streicheln mit `S`. | <img src="docs/bilder/trophaeen.png" width="360"><br>**Trophäen** – für jeden Bereich gibt es einen Pokal. |
+| <img src="docs/bilder/geheimraum.png" width="360"><br>**Krümels Geheimraum** – ab Level 4: Gurkenfangen-Spiel, Fundstücke und Tagebuch. | <img src="docs/bilder/system.png" width="360"><br>**System** – Version, freier Speicher, Laufzeit, Akku und Update von der SD-Karte. |
+| <img src="docs/bilder/einstellungen.png" width="360"><br>**Einstellungen** – links die Einstellung, rechts der Wert. Gelb = an, dunkel = aus. | <img src="docs/bilder/hell_menue.png" width="360"><br>**Farbschema „Hell“** – ruhiges Grau mit Stahlblau, umschaltbar unter Einstellungen > Farben. |
 
 <details>
 <summary>English UI</summary>
@@ -76,15 +80,15 @@ The whole firmware can be switched to English (Settings → Language). Only Krü
 
 | | |
 |:---:|:---:|
-| <img src="docs/bilder/menue_en.png" width="360"><br>**Main menu** | <img src="docs/bilder/menue_kacheln_en.png" width="360"><br>**Tile menu** |
+| <img src="docs/bilder/menue_en.png" width="360"><br>**Main menu** | <img src="docs/bilder/suche_en.png" width="360"><br>**Wi-Fi scan** |
+| <img src="docs/bilder/netze_en.png" width="360"><br>**Network list** | <img src="docs/bilder/uhr_en.png" width="360"><br>**Clock** |
 | <img src="docs/bilder/buddy_en.png" width="360"><br>**Buddy page** | <img src="docs/bilder/geheimraum_en.png" width="360"><br>**Secret room** |
 | <img src="docs/bilder/musik_en.png" width="360"><br>**Music player** | <img src="docs/bilder/einstellungen_en.png" width="360"><br>**Settings** |
 
 </details>
 
-Die Bilder werden am PC aus denselben Zeichenbefehlen wie in der Firmware erzeugt
-(`python werkzeuge/bildschirme.py`, braucht `pillow` und `qrcode`). So stimmen sie Pixel für Pixel mit
-dem Display überein und lassen sich nach UI-Änderungen schnell neu machen.
+Die Bilder sind am PC mit dem echten Programmcode der Firmware gezeichnet. Sie zeigen den aktuellen Stand
+hier im Repository. Das neue Aussehen ist im Release v1.3 noch nicht enthalten, es kommt mit der nächsten Version.
 
 ## Scope / Nutzung
 Alle Funk- und Sicherheitsfunktionen sind für **autorisierte Tests an eigener Hardware und eigenen Netzen** sowie zu **Lernzwecken** gedacht. Der Betrieb bestimmter Sendefunktionen kann je nach Land rechtlich eingeschränkt sein.
@@ -106,7 +110,7 @@ Alle Funk- und Sicherheitsfunktionen sind für **autorisierte Tests an eigener H
 - `lib/ed25519/` – Ed25519/X25519 (orlp/ed25519, zlib-Lizenz)
 - `ui/` – UI-Vorlagen & Spezifikation (`UI-SPEC.md`, Mockups, Icons)
 - `sd_vorlagen/` – Dateien für die SD-Karte (IR-Codes aus Flipper-IRDB, NFC-Vorlage, Schnelltexte)
-- `werkzeuge/` – Hilfsskripte (Umwandlung der Krümel-Sprites, Bildschirmfotos für die README)
+- `werkzeuge/` – Hilfsskripte (Umwandlung der Krümel-Sprites, Zeichnungen für Menü und Szenen)
 - `webflasher/` – Webseite zum Installieren im Browser ([online](https://andibcool.github.io/KruemelOS/)). Das Voll-Image aus dem Release gehört nach `webflasher/firmware/`.
 - `docs/bilder/` – Bildschirmfotos für diese Seite
 - `platformio.ini` – Build-Konfiguration

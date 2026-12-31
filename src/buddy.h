@@ -9,7 +9,9 @@
 #include <esp_random.h>
 #include <math.h>
 #include "text.h"
+#include "stil.h"
 #include "kruemel_bilder.h"
+#include "fund_bilder.h"
 #include "sprache.h"
 #include <vector>
 #include <time.h>
@@ -196,78 +198,13 @@ public:
     xp += punkte / 5; geaendertAm(millis());
   }
   // --- Fundstueck-Bildchen (einfache Formen, ca. 26x26 um cx/cy) ---
-  static void fundZeichnen(M5Canvas &c, int id, int cx, int cy) {
-    auto rgb = [&c](uint8_t r, uint8_t g, uint8_t b) { return c.color565(r, g, b); };
-    const uint16_t gruen = rgb(70, 170, 60), dunkelgruen = rgb(30, 110, 40), gold = rgb(244, 192, 30);
-    switch (id) {
-      case 0: case 11: {                                   // Gurke / Goldgurke
-        const uint16_t f = id ? gold : gruen, d = id ? rgb(200, 140, 10) : dunkelgruen;
-        c.fillEllipse(cx, cy, 12, 5, f);
-        for (int i = -8; i <= 8; i += 4) c.fillCircle(cx + i, cy - 1 + (i / 4) % 2, 1, d);
-        if (id) { c.drawLine(cx + 9, cy - 10, cx + 9, cy - 4, 0xFFFF); c.drawLine(cx + 6, cy - 7, cx + 12, cy - 7, 0xFFFF); }
-        break; }
-      case 1:                                              // Loewenzahn
-        c.drawLine(cx, cy + 12, cx, cy, gruen);
-        for (int a = 0; a < 360; a += 45) c.fillCircle(cx + 6 * cosf(a * PI / 180), cy - 4 + 6 * sinf(a * PI / 180), 3, rgb(250, 210, 40));
-        c.fillCircle(cx, cy - 4, 3, rgb(230, 150, 20));
-        break;
-      case 2:                                              // Moehre
-        c.fillTriangle(cx - 5, cy - 6, cx + 5, cy - 6, cx, cy + 12, rgb(240, 130, 30));
-        c.fillTriangle(cx - 4, cy - 6, cx - 1, cy - 6, cx - 6, cy - 13, gruen);
-        c.fillTriangle(cx + 1, cy - 6, cx + 4, cy - 6, cx + 6, cy - 13, gruen);
-        break;
-      case 3:                                              // Antenne mit Wellen
-        c.fillRect(cx - 1, cy - 4, 3, 16, rgb(180, 185, 195));
-        c.fillCircle(cx, cy - 6, 3, rgb(240, 70, 60));
-        c.drawArc(cx, cy - 6, 9, 8, 200, 340, rgb(120, 170, 240));
-        c.drawArc(cx, cy - 6, 13, 12, 210, 330, rgb(120, 170, 240));
-        break;
-      case 4:                                              // Kompass
-        c.fillCircle(cx, cy, 11, rgb(240, 242, 246));
-        c.drawCircle(cx, cy, 11, rgb(120, 90, 50));
-        c.fillTriangle(cx - 3, cy, cx + 3, cy, cx, cy - 9, rgb(220, 50, 40));
-        c.fillTriangle(cx - 3, cy, cx + 3, cy, cx, cy + 9, rgb(60, 70, 90));
-        break;
-      case 5:                                              // Heuballen
-        c.fillRoundRect(cx - 12, cy - 8, 24, 17, 4, rgb(214, 180, 80));
-        for (int i = -6; i <= 6; i += 6) c.drawFastVLine(cx + i, cy - 8, 17, rgb(160, 120, 40));
-        break;
-      case 6:                                              // Kuschelkissen
-        c.fillRoundRect(cx - 12, cy - 8, 24, 17, 7, rgb(240, 150, 190));
-        c.fillCircle(cx, cy, 2, rgb(200, 90, 140));
-        break;
-      case 7:                                              // Fernbedienung
-        c.fillRoundRect(cx - 6, cy - 12, 12, 25, 3, rgb(60, 64, 74));
-        c.fillCircle(cx, cy - 7, 2, rgb(230, 60, 50));
-        for (int r = 0; r < 3; r++) { c.fillCircle(cx - 3, cy - 1 + r * 4, 1, 0xFFFF); c.fillCircle(cx + 3, cy - 1 + r * 4, 1, 0xFFFF); }
-        break;
-      case 8:                                              // Schluessel
-        c.drawCircle(cx - 6, cy, 5, gold); c.drawCircle(cx - 6, cy, 4, gold);
-        c.fillRect(cx - 1, cy - 1, 13, 3, gold);
-        c.fillRect(cx + 6, cy + 2, 2, 4, gold); c.fillRect(cx + 10, cy + 2, 2, 3, gold);
-        break;
-      case 9:                                              // Notenblatt (zwei Noten)
-        c.fillEllipse(cx - 6, cy + 7, 4, 3, 0xFFFF); c.fillEllipse(cx + 6, cy + 5, 4, 3, 0xFFFF);
-        c.fillRect(cx - 3, cy - 9, 2, 16, 0xFFFF); c.fillRect(cx + 9, cy - 11, 2, 16, 0xFFFF);
-        c.fillRect(cx - 3, cy - 11, 14, 3, 0xFFFF);
-        break;
-      case 10:                                             // Funkturm
-        c.drawLine(cx, cy - 12, cx - 8, cy + 12, rgb(180, 185, 195));
-        c.drawLine(cx, cy - 12, cx + 8, cy + 12, rgb(180, 185, 195));
-        c.drawLine(cx - 5, cy + 3, cx + 5, cy + 3, rgb(180, 185, 195));
-        c.drawLine(cx - 3, cy - 4, cx + 3, cy - 4, rgb(180, 185, 195));
-        c.fillCircle(cx, cy - 12, 2, rgb(240, 70, 60));
-        break;
-      case 12: stern(c, cx, cy, 12, gold); break;   // Stern
-      case 13:                                             // Krone
-        c.fillRect(cx - 11, cy, 23, 8, gold);
-        c.fillTriangle(cx - 11, cy, cx - 11, cy - 10, cx - 4, cy, gold);
-        c.fillTriangle(cx - 5, cy, cx, cy - 12, cx + 5, cy, gold);
-        c.fillTriangle(cx + 4, cy, cx + 11, cy - 10, cx + 11, cy, gold);
-        c.fillCircle(cx, cy + 4, 2, rgb(220, 50, 60));
-        break;
-    }
+  // Kleinbild setzen; farbe >= 0: nur die Umrissform einfarbig (fuer die Auswahl).
+  static void bildMalen(M5Canvas &c, const Kleinbild &b, int x, int y, int32_t farbe = -1) {
+    if (y >= c.height() || y + b.h <= 0) return;
+    for (int j = max(0, -y); j < b.h && y + j < c.height(); j++)
+      for (int i = 0; i < b.w; i++) { const uint16_t f = b.px[j * b.w + i]; if (f != 0xF81F) c.drawPixel(x + i, y + j, farbe < 0 ? f : (uint16_t)farbe); }
   }
+  static void fundZeichnen(M5Canvas &c, int id, int cx, int cy) { if (id >= 0 && id < FUND_N) bildMalen(c, FUND_BILD[id], cx - 12, cy - 12); }
 
   // Essbare Fundstuecke kann man Kruemel in der Schatzkammer geben (hoechstens alle 5 min).
   static bool essbar(int id) { return id == 0 || id == 1 || id == 2 || id == 5 || id == 11; }
@@ -290,8 +227,6 @@ public:
     const char *const STATION[3] = { T("Gurkenfangen", "Cucumber catch"), T("Fundstücke", "Treasures"), T("Tagebuch", "Diary") };
     M5Canvas &c = *streifen;
     const int W = c.width();
-    const uint16_t wand = c.color565(112, 74, 46), fuge = c.color565(82, 52, 32), stein = c.color565(128, 88, 56);
-    const uint16_t boden = c.color565(146, 100, 60), planke = c.color565(118, 78, 46);
     const uint16_t holz = c.color565(96, 60, 34), holzHell = c.color565(156, 106, 60);
     const uint16_t schild = c.color565(232, 192, 128), dunkel = c.color565(50, 32, 20);
     const uint16_t gelb = c.color565(250, 204, 21), weiss = c.color565(244, 244, 248);
@@ -304,109 +239,153 @@ public:
     for (int i = 0; i < FUND_N && nz < 3; i++) if (gefunden(i)) zeig[nz++] = i;
     const char *titel = T("Krümels Geheimraum", "Krümel's secret room");
     const int sw = textBreite(c, SCHRIFT_KLEIN, titel) + 26;
-    char fuss[48]; snprintf(fuss, sizeof fuss, "< %s >   Enter   ESC", STATION[wahl % 3]);
+    char fuss[48]; snprintf(fuss, sizeof fuss, ", / %s  Enter  ESC", STATION[wahl % 3]);
     const int fw = textBreite(c, SCHRIFT_KLEIN, fuss);
     for (int y0 = 0; y0 < HOEHE; y0 += STREIFEN_H) {
-      c.fillRect(0, 0, W, STREIFEN_H, wand);
-      for (int r = 0; r * 12 < BODEN; r++) {             // Ziegel
-        const int y = r * 12 - y0;
-        c.drawFastHLine(0, y, W, fuge);
-        for (int x = (r % 2) * 14; x < W; x += 28) {
-          c.drawFastVLine(x, y, 12, fuge);
-          if ((x / 28 + r) % 3 == 0) c.fillRect(x + 3, y + 3, 11, 3, stein);
+      c.fillRect(0, 0, W, STREIFEN_H, hex(0x3A2415));     // Fugen
+      for (int r = 0; r * 12 < BODEN; r++) {             // Ziegel, jeder etwas anders
+        const int y = r * 12;
+        if (y + 12 <= y0 || y >= y0 + STREIFEN_H) continue;
+        for (int x = (r % 2) * 14 - 28; x < W; x += 28) {
+          const int n = ((x + 28) * 7 + r * 31) % 5;
+          static const uint32_t ZO[5] = { 0x7E5233, 0x744A2D, 0x865A39, 0x6C4429, 0x7A4C30 }, ZU[5] = { 0x5E3B23, 0x553420, 0x64422A, 0x4F301C, 0x583521 };
+          verlauf(c, y0, x + 1, y + 1, 27, 11, ZO[n], ZU[n], 1);
+          c.drawFastHLine(x + 2, y + 1 - y0, 25, hex(0x94663F));
         }
       }
-      c.fillRect(0, BODEN - y0, W, HOEHE - BODEN, boden); // Holzboden
-      for (int y = BODEN + 8; y < HOEHE; y += 8) c.drawFastHLine(0, y - y0, W, planke);
-      c.drawFastHLine(0, BODEN - y0, W, dunkel);
+      verlauf(c, y0, 0, BODEN, W, HOEHE - BODEN, 0x8A5C36, 0x5A3A20);       // Holzboden, perspektivisch
+      for (int i = -4; i <= 13; i++) c.drawLine(i * 26, BODEN - y0, (i * 26 - 120) * 3 / 2 + 120, HOEHE - y0, hex(0x4A2E18));
+      c.drawFastHLine(0, BODEN + 1 - y0, W, hex(0xA87548));
+      c.fillRect(0, BODEN - 2 - y0, W, 3, dunkel);
+      licht(c, y0, 156, 18, 118, 104, 78, 50, 10);                        // Laternenlicht
+      licht(c, y0, 156, 112, 110, 24, 34, 22, 4, 0, 240, BODEN + 1, 121);
+      licht(c, y0, 0, 60, 90, 100, -34, -28, -18); licht(c, y0, 240, 100, 60, 90, -14, -12, -8);
       // Laterne an der Wand
       c.drawFastVLine(156, -y0, 7, dunkel);
-      c.fillCircle(156, 17 - y0, 11, c.color565(150, 104, 52));
-      c.fillRoundRect(151, 7 - y0, 11, 17, 2, dunkel);
-      c.fillRect(153, 10 - y0, 7, 11, c.color565(255, 216, 112));
+      licht(c, y0, 156, 16, 22, 22, 120, 92, 30);
+      c.fillRoundRect(151, 7 - y0, 11, 18, 2, dunkel); c.fillRect(149, 7 - y0, 15, 2, hex(0x7A5A34)); c.fillRect(149, 23 - y0, 15, 2, hex(0x7A5A34));
+      verlauf(c, y0, 153, 10, 7, 12, 0xFFF2B8, 0xFFB23C);
+      c.fillEllipse(156, 17 - y0, 2, 4, hex(0xFFFFF0));
       // Regal oben rechts mit Fundstuecken
-      c.fillRect(160, 50 - y0, 76, 5, holz);
-      c.drawFastHLine(160, 50 - y0, 76, holzHell);
+      licht(c, y0, 198, 60, 44, 10, -40, -30, -20, 160, 240, 55, 72);
+      verlauf(c, y0, 160, 50, 76, 6, 0xB87C48, 0x5E3A1E, 1);
+      c.drawFastHLine(160, 50 - y0, 76, hex(0xE0A66C));
       c.fillTriangle(166, 55 - y0, 172, 55 - y0, 166, 62 - y0, holz);
       c.fillTriangle(224, 55 - y0, 230, 55 - y0, 230, 62 - y0, holz);
-      for (int k = 0; k < nz; k++) fundZeichnen(c, zeig[k], 174 + k * 25, 37 - y0);
+      for (int k = 0; k < nz; k++) fundZeichnen(c, zeig[k], 173 + k * 25, 38 - y0);
       const uint16_t schatten = c.color565(100, 66, 40), weiss2 = c.color565(236, 238, 242);
       const uint16_t gold = c.color565(232, 178, 40), goldD = c.color565(170, 120, 20), goldH = c.color565(255, 226, 120);
-      // Station 0: Teller mit Gurke und zwei Scheiben
-      c.fillEllipse(150, 111 - y0, 16, 4, schatten);
-      c.fillEllipse(150, 108 - y0, 16, 5, weiss2);
-      c.fillEllipse(150, 108 - y0, 12, 3, c.color565(210, 214, 224));
-      c.fillEllipse(146, 104 - y0, 11, 4, c.color565(40, 118, 40));
-      c.fillEllipse(146, 103 - y0, 10, 3, c.color565(66, 158, 54));
-      c.drawFastHLine(139, 102 - y0, 12, c.color565(140, 212, 110));
-      for (int i = -9; i <= 3; i += 4) c.drawPixel(146 + i, 104 - y0, c.color565(170, 232, 140));
-      c.fillEllipse(136, 104 - y0, 2, 2, c.color565(90, 70, 30));
-      static const int SX[2] = { 158, 161 }, SY[2] = { 105, 102 };
-      for (int k = 0; k < 2; k++) {
-        const int sx = SX[k], sy = SY[k] - y0;
-        c.fillCircle(sx, sy, 4, c.color565(40, 120, 40));
-        c.fillCircle(sx, sy, 3, c.color565(176, 224, 128));
-        const uint16_t kern = c.color565(240, 240, 200);
-        c.drawPixel(sx - 1, sy, kern); c.drawPixel(sx + 1, sy, kern); c.drawPixel(sx, sy - 1, kern);
+      // Stationen: Teller, offene Truhe, Pult mit Tagebuch. Die gewaehlte leuchtet golden.
+      static const Kleinbild *const SB[3] = { &BILD_TELLER, &BILD_TRUHE, &BILD_PULT };
+      static const int SX[3] = { 128, 162, 201 }, SY[3] = { 94, 77, 77 };
+      for (int k = 0; k < 3; k++) licht(c, y0, SX[k] + SB[k]->w / 2, SY[k] + SB[k]->h - 2, SB[k]->w / 2 + 6, 7, -80, -64, -50);
+      licht(c, y0, 181, 92, 26, 22, 60, 44, 8);                            // Gold glaenzt aus der Truhe
+      for (int k = 0; k < 3; k++) {
+        if (k == wahl % 3) {
+          licht(c, y0, SX[k] + SB[k]->w / 2, SY[k] + SB[k]->h / 2, SB[k]->w / 2 + 14, SB[k]->h / 2 + 14, 70, 52, 8);
+          for (int r = 2; r > 0; r--)
+            for (int d = 0; d < 8; d++) { static const int8_t DX[8] = { 1,-1,0,0,1,1,-1,-1 }, DY[8] = { 0,0,1,-1,1,-1,1,-1 };
+              bildMalen(c, *SB[k], SX[k] + DX[d] * (d > 3 ? r - 1 : r), SY[k] + DY[d] * (d > 3 ? r - 1 : r) - y0, hex(r == 2 ? 0xE8A81A : 0xFFE27A)); }
+          const int px = SX[k] + SB[k]->w / 2, py = SY[k] - 11 - y0;       // Pfeil darueber
+          c.fillTriangle(px - 6, py - 1, px + 6, py - 1, px, py + 6, dunkel); c.fillTriangle(px - 4, py, px + 4, py, px, py + 4, hex(0xFFDB66));
+        }
+        bildMalen(c, *SB[k], SX[k], SY[k] - y0);
       }
-      // Station 1: Schatztruhe mit Goldbeschlaegen und Schloss
-      c.fillEllipse(184, 113 - y0, 19, 3, schatten);
-      c.fillRect(168, 93 - y0, 33, 19, c.color565(126, 76, 38));
-      c.drawFastHLine(168, 99 - y0, 33, c.color565(98, 58, 28));
-      c.drawFastHLine(168, 105 - y0, 33, c.color565(98, 58, 28));
-      c.fillRoundRect(168, 82 - y0, 33, 14, 6, c.color565(152, 94, 48));
-      c.fillRect(168, 89 - y0, 33, 5, c.color565(152, 94, 48));
-      c.drawFastHLine(172, 84 - y0, 25, c.color565(190, 128, 72));
-      c.fillRect(168, 93 - y0, 33, 2, dunkel);
-      for (int bx = 172; bx <= 194; bx += 22) {
-        c.fillRect(bx, 82 - y0, 3, 30, gold);
-        c.drawFastVLine(bx, 82 - y0, 30, goldH); c.drawFastVLine(bx + 2, 82 - y0, 30, goldD);
-      }
-      c.fillRoundRect(180, 90 - y0, 9, 10, 2, gold);
-      c.drawRoundRect(180, 90 - y0, 9, 10, 2, goldD);
-      c.fillCircle(184, 94 - y0, 1, dunkel); c.fillRect(184, 95 - y0, 1, 3, dunkel);
-      c.fillEllipse(205, 111 - y0, 3, 2, gold); c.fillEllipse(208, 112 - y0, 3, 2, goldD);   // Muenzen
-      c.drawLine(199, 79 - y0, 199, 85 - y0, weiss); c.drawLine(196, 82 - y0, 202, 82 - y0, weiss);   // Funkeln
-      // Station 2: Pult mit aufgeschlagenem Tagebuch, Lesezeichen und Feder
-      c.fillRect(204, 101 - y0, 34, 4, c.color565(110, 70, 40));
-      c.drawFastHLine(204, 101 - y0, 34, c.color565(164, 112, 66));
-      c.fillRect(207, 105 - y0, 3, 10, holz); c.fillRect(232, 105 - y0, 3, 10, holz);
-      c.fillRoundRect(205, 95 - y0, 31, 7, 2, c.color565(150, 40, 40));
-      c.fillRoundRect(206, 91 - y0, 14, 9, 2, c.color565(250, 240, 220));
-      c.fillRoundRect(220, 91 - y0, 14, 9, 2, c.color565(250, 240, 220));
-      c.drawFastVLine(220, 91 - y0, 10, c.color565(190, 170, 140));
-      static const uint8_t ZL[6][3] = { {208,93,9},{208,95,10},{208,97,7},{222,93,9},{222,95,8},{222,97,10} };
-      for (auto &z : ZL) c.drawFastHLine(z[0], z[1] - y0, z[2], c.color565(176, 156, 126));
-      c.fillRect(227, 99 - y0, 2, 6, c.color565(210, 50, 50));
-      c.fillTriangle(233, 76 - y0, 229, 86 - y0, 235, 84 - y0, weiss);
-      c.drawLine(233, 77 - y0, 228, 93 - y0, c.color565(200, 200, 210));
-      // Auswahl: gelber Doppelrahmen um die Station
-      static const int RX[3] = { 132, 165, 202 }, RB[3] = { 36, 38, 37 };
-      const int sx = RX[wahl % 3], sb = RB[wahl % 3];
-      c.drawRoundRect(sx, 74 - y0, sb, 42, 5, gelb);
-      c.drawRoundRect(sx + 1, 75 - y0, sb - 2, 40, 4, gelb);
       // Teppich + Kruemel (unten buendig)
-      c.fillEllipse(62, 114 - y0, 60, 7, c.color565(84, 152, 72));
-      c.drawEllipse(62, 114 - y0, 60, 7, c.color565(56, 116, 48));
+      licht(c, y0, 64, 115, 72, 9, -40, -32, -24);
+      c.fillEllipse(62, 113 - y0, 61, 7, hex(0x2F6B34)); c.fillEllipse(62, 112 - y0, 60, 6, hex(0x5AA24E)); c.fillEllipse(62, 112 - y0, 53, 5, hex(0xDDB85A)); c.fillEllipse(62, 112 - y0, 50, 4, hex(0x4E9444));
       kruemel(c, 4 - ka.ox, 118 - ka.h, y0);
       // Schild bzw. Sprechblase oben links
       if (spruch) {
         const int bw = min(W - 8, textBreite(c, SCHRIFT_MITTEL, spruch) + 16);
+        licht(c, y0, 6 + bw / 2, 20, bw / 2 + 8, 14, -40, -34, -26);
         c.fillRoundRect(4, 4 - y0, bw, 22, 5, weiss);
         c.drawRoundRect(4, 4 - y0, bw, 22, 5, dunkel);
         textLinks(c, SCHRIFT_MITTEL, spruch, 12, 20 - y0, dunkel);
       } else {
-        c.fillRoundRect(4, 4 - y0, sw, 20, 3, schild);
-        c.drawRoundRect(4, 4 - y0, sw, 20, 3, dunkel);
+        licht(c, y0, 6 + sw / 2, 20, sw / 2 + 8, 12, -46, -38, -30);
+        verlauf(c, y0, 4, 4, sw, 20, 0x5E3A1E, 0x3A2212, 3);
+        verlauf(c, y0, 5, 5, sw - 2, 18, 0xF4D49A, 0xC99A56, 2);
+        c.drawFastHLine(7, 5 - y0, sw - 6, hex(0xFFF0CC));
         textLinks(c, SCHRIFT_KLEIN, titel, 10, 18 - y0, dunkel);
         pfote(c, 4 + sw - 11, 13 - y0, dunkel);
       }
       // Fusszeile
-      c.fillRect(0, FUSS - y0, W, HOEHE - FUSS, dunkel);
-      textLinks(c, SCHRIFT_KLEIN, fuss, (W - fw) / 2, 131 - y0, schild);
+      Buddy::fuss(c, y0, fuss, 0x24160B, 0xF0CE94);
       c.pushSprite(0, y0);
     }
     anim = aAlt; bild = bAlt;
+  }
+
+  // Zu lange Eintraege laufen durch (offen = seit wann die Seite so steht).
+  // Rueckgabe: true = Lauftext aktiv, also weiter neu zeichnen.
+  bool tagebuchZeichnen(int oben, uint32_t offen) {
+    if (!bereit) return false;
+    bool laeuft = false;
+    M5Canvas &c = *streifen; const int W = c.width(), n = tagebuch.size();
+    char pos[12]; snprintf(pos, sizeof pos, "%d", n);
+    for (int y0 = 0; y0 < HOEHE; y0 += STREIFEN_H) {
+      Buddy::kopf(c, y0);
+      schattenText(c, SCHRIFT_MITTEL, T("Tagebuch", "Diary"), 8, 19 - y0, 0xFFFF);
+      textRechts(c, SCHRIFT_MITTEL, pos, W - 8, 19 - y0, hex(0xFFE58C));
+      // Buch: Ledereinband, zwei Seitenlagen, Papier mit Linien
+      verlauf(c, y0, 3, 29, 234, 89, 0xA4432F, 0x5A1D14, 5);
+      verlauf(c, y0, 6, 31, 228, 85, 0xC9B48C, 0xA68F66, 3);
+      verlauf(c, y0, 7, 31, 224, 84, 0xFBF1D8, 0xE8D7B0, 3);
+      licht(c, y0, 7, 72, 16, 60, -46, -44, -36, 7, 231, 31, 115);
+      c.drawFastVLine(51, 31 - y0, 84, hex(0xE0A090));
+      for (int i = 0; i < 4 && oben + i < n; i++) {
+        const Eintrag &e = tagebuch[n - 1 - (oben + i)];
+        const int y = 47 + i * 21;
+        char d[8] = "--.--";
+        if (e.zeit) { time_t t = e.zeit; tm z; localtime_r(&t, &z); snprintf(d, sizeof d, "%02d.%02d", z.tm_mday, z.tm_mon + 1); }
+        textLinks(c, SCHRIFT_KLEIN, d, 11, y - y0, hex(0x9A5A30));
+        const String t = eintragText(e);
+        const int maxB = 174, tw = textBreite(c, SCHRIFT_MITTEL, t.c_str()), periode = tw + 28;
+        int weg = 0;
+        if (tw > maxB) {
+          laeuft = true;
+          const uint32_t ms = (millis() - offen) % (uint32_t)(1000 + periode * 25);
+          weg = ms < 1000 ? 0 : (int)((ms - 1000) / 25);             // 1 s stehen, dann ~40 px/s
+        }
+        c.setClipRect(55, 0, maxB, STREIFEN_H);
+        textLinks(c, SCHRIFT_MITTEL, t.c_str(), 55 - weg, y + 1 - y0, hex(0x3A2616));
+        if (weg) textLinks(c, SCHRIFT_MITTEL, t.c_str(), 55 - weg + periode, y + 1 - y0, hex(0x3A2616));
+        c.clearClipRect();
+        if (i < 3) c.drawFastHLine(10, y + 5 - y0, 218, hex(0xCFC4A8));
+      }
+      Buddy::fuss(c, y0, T("; . blättern   ESC zurück", "; . scroll   ESC back"), 0x080D1A, 0x9DA6BA);
+      c.pushSprite(0, y0);
+    }
+    return laeuft;
+  }
+  void fundeZeichnen(int wahl, const char *hilfe) {
+    if (!bereit) return;
+    M5Canvas &c = *streifen; const int W = c.width();
+    char pos[12]; snprintf(pos, sizeof pos, "%d/%d", fundAnzahl(), FUND_N);
+    const char *nm = gefunden(wahl) ? FUND_NAME[wahl] : "???";
+    for (int y0 = 0; y0 < HOEHE; y0 += STREIFEN_H) {
+      Buddy::kopf(c, y0);
+      schattenText(c, SCHRIFT_MITTEL, T("Fundstücke", "Treasures"), 8, 19 - y0, 0xFFFF);
+      textRechts(c, SCHRIFT_MITTEL, pos, W - 8, 19 - y0, hex(0xFFE58C));
+      for (int i = 0; i < FUND_N; i++) {
+        const int cx = 23 + (i % 7) * 32, cy = 43 + (i / 7) * 32;
+        const bool da = gefunden(i);
+        verlauf(c, y0, cx - 14, cy - 12, 29, 29, 0x04060C, 0x04060C, 5);
+        verlauf(c, y0, cx - 15, cy - 14, 29, 29, da ? 0x9A8B5E : 0x4A5472, da ? 0x514522 : 0x262E42, 5);
+        verlauf(c, y0, cx - 14, cy - 13, 27, 27, da ? 0x2B3B66 : 0x151D30, da ? 0x121A2F : 0x0E1424, 4);
+        if (da) { licht(c, y0, cx, cy, 15, 15, 40, 44, 60, cx - 14, cx + 13, cy - 13, cy + 14); fundZeichnen(c, i, cx, cy - y0); }
+        else textLinks(c, SCHRIFT_MITTEL, "?", cx - 5, cy + 6 - y0, hex(0x56617C));
+      }
+      { const int cx = 23 + (wahl % 7) * 32, cy = 43 + (wahl / 7) * 32;
+        c.drawRoundRect(cx - 16, cy - 15 - y0, 31, 31, 6, hex(0xFFDB66)); c.drawRoundRect(cx - 15, cy - 14 - y0, 29, 29, 5, hex(0xE8A81A)); }
+      const int nw = textBreite(c, SCHRIFT_MITTEL, nm) + 24;
+      tafel(c, y0, (W - nw) / 2, 94, nw, 21, 6);
+      textLinks(c, SCHRIFT_MITTEL, nm, (W - nw) / 2 + 12, 110 - y0, 0xFFFF);
+      if (stil::fussTeile(hilfe).empty()) { if (y0 + STREIFEN_H > 117) textLinks(c, SCHRIFT_KLEIN, hilfe, 8, 130 - y0, hex(0xC3CDE0)); }
+      else Buddy::fuss(c, y0, hilfe, 0x080D1A, 0x9DA6BA);
+      c.pushSprite(0, y0);
+    }
   }
 
   // Oeffentlicher Zugang zum Stern (fuer die Fundstuecke).
@@ -587,12 +566,25 @@ public:
   // Blendet EIN Lauf-Frame flackerfrei als Overlay ein: in Streifen wie menuEinblenden(),
   // jede Bildschirmregion wird nur EINMAL beschrieben. Ein eigenes Band dafuer kostete
   // dauerhaft 44 KB RAM - die fehlten Musik und Zweitbildschirm zusammen.
+  void (*ueber)(M5Canvas &c, int y0) = nullptr;   // malt ueber die fertige Seite (szenen.h)
+  // Ganze Seite streifenweise ausgeben, f(c, y0) fuellt jeden Streifen.
+  template <class F> void streifenweise(M5GFX &disp, int ab, F f) {
+    if (!bereit) return;
+    for (int y0 = ab; y0 < HOEHE; y0 += STREIFEN_H) { f(*streifen, y0); streifen->pushSprite(&disp, 0, y0); }
+  }
+  void seiteZeigen(M5GFX &disp) {
+    if (!bereit || !ueber) { stil::ausgeben(disp); return; }
+    streifenweise(disp, 0, [this](M5Canvas &c, int y0) { stil::inStreifen(c, y0); ueber(c, y0); });
+  }
+  static const int LETZTER_STREIFEN = 108;
+  static void sitzend(M5Canvas &c, int x, int oben, int y0) { figurMalen(c, KA_IDLE, 0, x, oben, y0); }
   void laufEinblenden(M5Canvas &hintergrund, M5GFX &disp, int x, uint8_t frame) {
     const KruemelAnim &a = KRUEMEL_ANIM[KA_LAUFEN];
-    if (!bereit || frame >= a.bilder) { hintergrund.pushSprite(0, 0); return; }
+    if (!bereit || frame >= a.bilder) { stil::ausgeben(disp); return; }
     M5Canvas &c = *streifen;
     for (int y0 = 0; y0 < HOEHE; y0 += STREIFEN_H) {
-      hintergrund.pushSprite(&c, 0, -y0);
+      stil::inStreifen(c, y0);
+      if (ueber) ueber(c, y0);
       figurMalen(c, KA_LAUFEN, frame, x, HOEHE - a.h, y0);
       c.pushSprite(&disp, 0, y0);
     }
@@ -632,7 +624,7 @@ public:
   // (der fehlte bei zerstueckeltem Speicher, dann lief Kruemel nicht mehr durchs Menue).
   void menuEinblenden(M5Canvas &hintergrund, M5GFX &disp, const char *text,
                       uint16_t blaseBg, uint16_t blaseFg) {
-    if (!bereit) { hintergrund.pushSprite(0, 0); return; }
+    if (!bereit) { stil::ausgeben(disp); return; }
     M5Canvas &c = *streifen;
     const int W = c.width();
     const KruemelAnim &a = KRUEMEL_ANIM[anim];
@@ -643,7 +635,7 @@ public:
     }
     const int by = 26;
     for (int y0 = 0; y0 < HOEHE; y0 += STREIFEN_H) {
-      hintergrund.pushSprite(&c, 0, -y0);              // 1) Menue-Ausschnitt (8 -> 16 Bit)
+      stil::inStreifen(c, y0);              // 1) Menue-Ausschnitt (8 -> 16 Bit)
       if (!weg) kruemel(c, posX - a.ox, HOEHE - a.h, y0, (anim == KA_LAUFEN && richtung < 0));   // 2) Kruemel
       if (bw) {                                        // 3) Sprechblase oben
         c.fillRoundRect(bx, by - y0, bw, 22, 5, blaseBg);
@@ -662,31 +654,29 @@ public:
     for (int y0 = 0; y0 < HOEHE; y0 += STREIFEN_H) {
       fensterHintergrund(c, y0, W);                 // gemuetliches Zimmer VOR allem
       if (!weg) kruemel(c, posX - a.ox, HOEHE - a.h, y0, (anim == KA_LAUFEN && richtung < 0));
+      // Oben ist nur bei den niedrigen Animationen Platz:
+      if (a.h <= 105) {
+        if (spruch) schattenText(c, SCHRIFT_MITTEL, spruch, 6, 20 - y0, text);
+        else schattenText(c, SCHRIFT_KLEIN, T("F füttern  S streicheln  Ent Raum", "F feed  S pet  Ent room"), max(1, min(6, W - 1 - textBreite(c, SCHRIFT_KLEIN, T("F füttern  S streicheln  Ent Raum", "F feed  S pet  Ent room")))), 16 - y0, hex(0xC3CDE0));
+        // schmale EXP-Leiste direkt unter dem Text, ganz links
+        schattenText(c, SCHRIFT_KLEIN, "exp", 6, 33 - y0, hex(0xC3CDE0));
+        leiste(c, y0, 32, 25, 90, 8, expProzent() * 10, 0xFFE58C, 0xD9960A);
+      }
+      char t[16];
+      const int x = W - 75;
+      schattenText(c, SCHRIFT_MITTEL, "Krümel", x, 46 - y0, hex(0xFFE58C));
+      snprintf(t, sizeof t, "Lv %d", level());
+      schattenText(c, SCHRIFT_MITTEL, t, x, 65 - y0, text);
+      balken(c, y0, T("Satt", "Food"), satt, x, 84, text);
+      balken(c, y0, T("Laune", "Mood"), laune, x, 113, text);
       if (weg && menueHinweis) {                    // rechts rausgelaufen: kurze Einblendung
         const char *z1 = T("Krümel möchte sich", "Krümel wants to"), *z2 = T("das Menü ansehen.", "see the menu.");
         const int w1 = textBreite(c, SCHRIFT_MITTEL, z1), w2 = textBreite(c, SCHRIFT_MITTEL, z2);
         const int bw = max(w1, w2) + 24, bx = (W - bw) / 2, by = 44;
-        c.fillRoundRect(bx, by - y0, bw, 46, 6, c.color565(19, 27, 44));
-        c.drawRoundRect(bx, by - y0, bw, 46, 6, c.color565(250, 204, 21));
+        tafel(c, y0, bx, by, bw, 46, 6, true);
         textLinks(c, SCHRIFT_MITTEL, z1, (W - w1) / 2, by + 19 - y0, text);
         textLinks(c, SCHRIFT_MITTEL, z2, (W - w2) / 2, by + 38 - y0, text);
       }
-      // Oben ist nur bei den niedrigen Animationen Platz:
-      if (a.h <= 105) {
-        if (spruch) textLinks(c, SCHRIFT_MITTEL, spruch, 6, 20 - y0, text);
-        else textLinks(c, SCHRIFT_KLEIN, T("F füttern  S streicheln  Ent Raum", "F feed  S pet  Ent room"), 6, 16 - y0, info);
-        // schmale EXP-Leiste direkt unter dem Text, ganz links
-        textLinks(c, SCHRIFT_KLEIN, "exp", 6, 32 - y0, info);
-        c.drawRect(26, 26 - y0, 94, 7, info);
-        c.fillRect(27, 27 - y0, 92 * expProzent() / 100, 5, c.color565(240, 200, 40));
-      }
-      char t[16];
-      const int x = W - 70;
-      textLinks(c, SCHRIFT_MITTEL, "Krümel", x, 44 - y0, text);
-      snprintf(t, sizeof t, "Lv %d", level());
-      textLinks(c, SCHRIFT_MITTEL, t, x, 64 - y0, text);
-      balken(c, T("Satt", "Food"), satt, x, 82 - y0, text, satt < 30 ? 0xF800 : 0x05E0);
-      balken(c, T("Laune", "Mood"), laune, x, 112 - y0, text, laune < 30 ? 0xF800 : 0x05E0);
       c.pushSprite(0, y0);
     }
   }
@@ -711,23 +701,28 @@ public:
     for (int y0 = 0; y0 < HOEHE; y0 += STREIFEN_H) {
       raumHintergrund(c, y0, W);                               // Holzregal
       // Kopf: Titel mittig, links/rechts je ein Stern
-      textLinks(c, SCHRIFT_GROSS, kopf, (W - tw) / 2, 19 - y0, weiss);
-      stern(c, (W - tw) / 2 - 16, 11 - y0, 7, blau);
-      stern(c, (W + tw) / 2 + 16, 11 - y0, 7, blau);
+      schattenText(c, SCHRIFT_GROSS, kopf, (W - tw) / 2, 19 - y0, weiss);
+      for (int s = -1; s <= 1; s += 2) { stern(c, W / 2 + s * (tw / 2 + 16) + 1, 12 - y0, 8, hex(0x0A1124)); stern(c, W / 2 + s * (tw / 2 + 16), 11 - y0, 8, hex(0xE8A81A)); stern(c, W / 2 + s * (tw / 2 + 16), 10 - y0, 5, hex(0xFFE58C)); }
       for (int r = 0; r < 2; r++) {
         for (int ci = 0; ci < 4; ci++) {
           const int b = r * 4 + ci, cx = SPALTE[ci], top = OBEN[r];
           const int st = bereichLevel(b);
-          if (st >= 1) pokal(c, cx, top - y0, st);             // nicht erreicht: nur Schild
+          if (st >= 1) {                                       // Strahler und Schatten
+            licht(c, y0, cx, top + 8, 27, 20, 58, 44, 18, 17, 223, r ? 64 : 30, r ? 95 : 58);
+            c.fillEllipse(cx, top + 22 - y0, 10, 2, hex(0x2A170A));
+            pokal(c, cx, top - y0, st);
+          }
           // Namensschild (dunkle Pille) unten am Pokal, liegt auf dem Regalbrett
           const int nw = textBreite(c, SCHRIFT_KLEIN, BEREICH_NAME[b]);
           const int pw = max(30, nw + 12), py = top + 22;
-          c.fillRoundRect(cx - pw / 2, py - y0, pw, 11, 4, c.color565(19, 27, 44));
+          verlauf(c, y0, cx - pw / 2, py, pw, 12, st >= 1 ? 0xE3A61A : 0x59657F, st >= 1 ? 0x7A5306 : 0x2E3546, 4);
+          verlauf(c, y0, cx - pw / 2 + 1, py + 1, pw - 2, 10, 0x26345A, 0x0F172A, 3);
           textLinks(c, SCHRIFT_KLEIN, BEREICH_NAME[b], cx - nw / 2, py + 9 - y0,
                     st >= 1 ? weiss : c.color565(170, 176, 188));
           if (b == wahl) {                                     // Auswahl: gelber Rahmen + Funkeln
-            c.drawRoundRect(cx - 25, top - 4 - y0, 50, 38, 5, gelb);
-            c.drawRoundRect(cx - 24, top - 3 - y0, 48, 36, 4, gelb);
+            c.drawRoundRect(cx - 26, top - 5 - y0, 52, 41, 6, hex(0x7A5306));
+            c.drawRoundRect(cx - 25, top - 4 - y0, 50, 39, 5, hex(0xFFDB66));
+            c.drawRoundRect(cx - 24, top - 3 - y0, 48, 37, 4, hex(0xE8A81A));
             c.drawLine(cx - 18, top - y0,     cx - 16, top + 2 - y0, weiss);
             c.drawLine(cx - 14, top - 2 - y0, cx - 14, top + 1 - y0, weiss);
             c.drawLine(cx - 20, top + 4 - y0, cx - 17, top + 4 - y0, weiss);
@@ -735,9 +730,7 @@ public:
         }
       }
       // Fuss: Hinweis mittig, links/rechts je eine Pfote
-      textLinks(c, SCHRIFT_KLEIN, fuss, (W - fw) / 2, 127 - y0, hinweis);
-      pfote(c, (W - fw) / 2 - 14, 122 - y0, blau);
-      pfote(c, (W + fw) / 2 + 14, 122 - y0, blau);
+      Buddy::fuss(c, y0, kammerOffen() ? T(", /  Enter fragen  Tab Kammer", ", /  Enter ask  Tab vault") : T(", / wählen  Enter fragen  ESC", ", / select  Enter ask  ESC"), 0x0A1124, 0x9DB0D6);
       // Kruemel schaut von rechts herein (vor dem Regal, unten buendig)
       if (weg && wegRichtung < 0 && raumPhase >= 1 && raumPhase <= 3) {
         const KruemelAnim &la = KRUEMEL_ANIM[KA_LAUFEN];
@@ -768,7 +761,7 @@ public:
                          :           c.color565(201, 138, 58);    // Bronze
 
     // Hilfetext je Stufe zu umgebrochenen, farbigen Zeilen aufbauen (einmal).
-    const int maxW = W - 16, MAXN = 48;
+    const int maxW = W - 22, MAXN = 48;
     String  zeilen[MAXN];
     uint16_t farben[MAXN];
     int n = 0;
@@ -778,7 +771,7 @@ public:
     if (st >= 3) { if (n < MAXN) { zeilen[n] = ""; farben[n] = info; n++; }
                    umbruchAnfuegen(c, BEREICH_PROFI[b], text, gelb, info, maxW, zeilen, farben, n, MAXN); }
 
-    const int sichtbar = 6, lineH = 14, startY = 38;
+    const int sichtbar = 6, lineH = 14, startY = 42;
     fragenMaxScroll = (n > sichtbar) ? n - sichtbar : 0;
     if (fragenScroll > fragenMaxScroll) fragenScroll = fragenMaxScroll;
     if (fragenScroll < 0) fragenScroll = 0;
@@ -786,13 +779,13 @@ public:
     const int hw = textBreite(c, SCHRIFT_MITTEL, BEREICH_NAME[b]);
     const int dw = textBreite(c, SCHRIFT_MITTEL, " - ");
     for (int y0 = 0; y0 < HOEHE; y0 += STREIFEN_H) {
-      c.fillScreen(hg);
+      Buddy::kopf(c, y0);
+      tafel(c, y0, 3, 28, W - 6, 89, 6);
       // Kopf: Pokal + "Bereich - Stufe" (Stufe in Stufen-Farbe)
       miniPokal(c, 15, 6 - y0, st >= 1 ? stCol : info);
-      textLinks(c, SCHRIFT_MITTEL, BEREICH_NAME[b], 30, 16 - y0, text);
-      textLinks(c, SCHRIFT_MITTEL, " - ", 30 + hw, 16 - y0, info);
-      textLinks(c, SCHRIFT_MITTEL, STUFE_NAME[st], 30 + hw + dw, 16 - y0, st >= 1 ? stCol : info);
-      c.drawFastHLine(8, 24 - y0, W - 16, c.color565(32, 40, 58));
+      textLinks(c, SCHRIFT_MITTEL, BEREICH_NAME[b], 30, 18 - y0, 0xFFFF);
+      textLinks(c, SCHRIFT_MITTEL, " - ", 30 + hw, 18 - y0, hex(0xC3CDE0));
+      textLinks(c, SCHRIFT_MITTEL, STUFE_NAME[st], 30 + hw + dw, 18 - y0, st >= 1 ? stCol : info);
 
       if (st <= 0) {
         textLinks(c, SCHRIFT_KLEIN, T("Krümel war hier noch nicht.", "Krümel hasn't been here yet."), 8, 44 - y0, info);
@@ -806,17 +799,101 @@ public:
             textLinks(c, SCHRIFT_KLEIN, zeilen[li].c_str(), 8, startY + i * lineH - y0, farben[li]);
         }
         if (n > sichtbar) {                                        // Scrollbalken rechts
-          const int trackX = W - 4, trackY = 30, trackH = 92;
-          c.drawRect(trackX, trackY - y0, 3, trackH, info);
+          const int trackX = W - 9, trackY = 34, trackH = 76;
+          c.fillRect(trackX, trackY - y0, 3, trackH, hex(0x0A1020));
           int thumbH = trackH * sichtbar / n; if (thumbH < 8) thumbH = 8;
           const int tY = trackY + (trackH - thumbH) * fragenScroll
                          / (fragenMaxScroll > 0 ? fragenMaxScroll : 1);
-          c.fillRect(trackX, tY - y0, 3, thumbH, text);
+          verlauf(c, y0, trackX, tY, 3, thumbH, 0xFFE58C, 0xE39F0A);
         }
       }
-      textLinks(c, SCHRIFT_KLEIN, T("; . scrollen   ESC zurück", "; . scroll   ESC back"), 6, 132 - y0, info);
+      Buddy::fuss(c, y0, T("; . scrollen   ESC zurück", "; . scroll   ESC back"), 0x080D1A, 0x9DA6BA);
       c.pushSprite(0, y0);
     }
+  }
+
+  // ---------- Licht, Schatten und Verlaeufe (direkt im 16-Bit-Streifen) ----------
+  static int raster4(int x, int y) { static const uint8_t R[16] = { 0,8,2,10, 12,4,14,6, 3,11,1,9, 15,7,13,5 }; return R[(y & 3) << 2 | (x & 3)]; }
+  static uint16_t dreh(uint16_t v) { return (uint16_t)(v << 8 | v >> 8); }
+  static uint8_t teil(uint32_t f, int s) { return (uint8_t)(f >> s); }
+  // Flaeche mit Verlauf von oben nach unten (Farben 0xRRGGBB), feines Raster gegen Streifen, r = runde Ecken.
+  static void verlauf(M5Canvas &c, int y0, int x, int y, int w, int h, uint32_t oben, uint32_t unten, int r = 0) {
+    uint16_t *px = (uint16_t *)c.getBuffer(); const int B = c.width(), HS = c.height();
+    for (int j = max(0, y0 - y); j < h && y + j - y0 < HS; j++) {
+      const int t = h > 1 ? j * 256 / (h - 1) : 0;
+      int v[3]; for (int k = 0; k < 3; k++) { const int a = teil(oben, 16 - 8 * k), e = teil(unten, 16 - 8 * k); v[k] = a * 16 + (e - a) * t / 16; }
+      int ein = 0;
+      const int rand = min(j, h - 1 - j);
+      if (rand < r) { const int d = r - rand; while (ein < r && (r - ein) * (r - ein) + d * d > r * r + r) ein++; }
+      uint16_t *z = px + (y + j - y0) * B;
+      for (int i = max(ein, -x); i < w - ein && x + i < B; i++) {
+        const int d = raster4(x + i, y + j);
+        z[x + i] = dreh(min(31, (v[0] + d * 8) >> 7) << 11 | min(63, (v[1] + d * 4) >> 6) << 5 | min(31, (v[2] + d * 8) >> 7));
+      }
+    }
+  }
+  // Weiches Licht (positive Werte) oder weicher Schatten (negative), Ellipse um cx/cy.
+  static void licht(M5Canvas &c, int y0, int cx, int cy, int rx, int ry, int r, int g, int b, int xVon = 0, int xBis = 240, int yVon = 0, int yBis = 135) {
+    uint16_t *px = (uint16_t *)c.getBuffer(); const int B = c.width(), HS = c.height();
+    for (int y = max(max(yVon, cy - ry), y0); y < min(min(yBis, cy + ry + 1), y0 + HS); y++) {
+      const int dy = (y - cy) * 256 / ry, dy2 = dy * dy >> 8;
+      uint16_t *z = px + (y - y0) * B;
+      for (int x = max(xVon, cx - rx); x < min(xBis, cx + rx + 1); x++) {
+        const int dx = (x - cx) * 256 / rx, d = (dx * dx >> 8) + dy2;
+        if (d >= 256) continue;
+        const int f = (256 - d) * (256 - d) >> 8, t = raster4(x, y);
+        const uint16_t v = dreh(z[x]);
+        const int R = constrain((v >> 11) + ((r * f / 32 + t * 4) >> 6), 0, 31), G = constrain((v >> 5 & 63) + ((g * f / 32 + t * 2) >> 5), 0, 63), Bl = constrain((v & 31) + ((b * f / 32 + t * 4) >> 6), 0, 31);
+        z[x] = dreh(R << 11 | G << 5 | Bl);
+      }
+    }
+  }
+  static uint16_t hex(uint32_t f) { return M5Canvas::color565(teil(f, 16), teil(f, 8), teil(f, 0)); }
+  // Tafel im Look der Menues: Schatten, Rand mit Verlauf, dunkelblaue Flaeche, Lichtkante.
+  static void tafel(M5Canvas &c, int y0, int x, int y, int w, int h, int r, bool gold = false) {
+    verlauf(c, y0, x + 1, y + 2, w, h, 0x04060C, 0x04060C, r);
+    verlauf(c, y0, x, y, w, h, gold ? 0xFFE58C : 0x9A8B5E, gold ? 0xB87C06 : 0x514522, r);
+    verlauf(c, y0, x + 1, y + 1, w - 2, h - 2, 0x26345A, 0x0F172A, r - 1);
+    c.drawFastHLine(x + r, y + 1 - y0, w - 2 * r, hex(0x4A5E8C));
+  }
+  static void goldrahmen(M5Canvas &c, int y0, int x, int y, int w, int h, int r) {
+    licht(c, y0, x + w / 2, y + h / 2, w, h, 46, 34, 4);
+    c.drawRoundRect(x - 1, y - 1 - y0, w + 2, h + 2, r + 1, hex(0x7A5306));
+    c.drawRoundRect(x, y - y0, w, h, r, hex(0xFFDB66));
+    c.drawRoundRect(x + 1, y + 1 - y0, w - 2, h - 2, r - 1, hex(0xE8A81A));
+  }
+  static void schattenText(M5Canvas &c, const Schrift &s, const char *t, int x, int y, uint16_t f) {
+    textLinks(c, s, t, x + 1, y + 1, 0x0000); textLinks(c, s, t, x, y, f);
+  }
+  // Leiste mit Verlauf, voll in Promille.
+  static void leiste(M5Canvas &c, int y0, int x, int y, int w, int h, int voll, uint32_t o, uint32_t u) {
+    verlauf(c, y0, x, y, w, h, 0x060A14, 0x1C2742, h / 2);
+    const int b = (w - 2) * constrain(voll, 0, 1000) / 1000;
+    if (b > 3) { verlauf(c, y0, x + 1, y + 1, b, h - 2, o, u, (h - 2) / 2); }
+  }
+  // Fusszeile mit Tastenkappen, mittig.
+  static void fuss(M5Canvas &c, int y0, const char *hilfe, uint32_t grund, uint32_t text) {
+    if (y0 + c.height() < 117) return;
+    verlauf(c, y0, 0, 118, 240, 17, grund, grund);
+    std::vector<stil::FussTeil> t = stil::fussTeile(hilfe);
+    int eng = 0; auto breit = [&]() { int w = 0; for (auto &p : t) w += textBreite(c, SCHRIFT_KLEIN, p.text.c_str()) + (p.taste ? 8 - 2 * eng : 0) + (p.taste ? 3 : 7) - eng; return w; };
+    if (breit() > 232) eng = 1;
+    int x = max(4, (240 - breit()) / 2);
+    for (auto &p : t) {
+      const int w = textBreite(c, SCHRIFT_KLEIN, p.text.c_str());
+      if (p.taste) {
+        const int r = 4 - eng;
+        verlauf(c, y0, x, 119, w + 2 * r, 14, 0x6F7789, 0x2E3546, 3); verlauf(c, y0, x + 1, 120, w + 2 * r - 2, 11, 0x222F4E, 0x121A2F, 2);
+        textLinks(c, SCHRIFT_KLEIN, p.text.c_str(), x + r, 130 - y0, 0xFFFF); x += w + 2 * r + 3 - eng;
+      } else { textLinks(c, SCHRIFT_KLEIN, p.text.c_str(), x, 130 - y0, hex(text)); x += w + 7 - eng; }
+    }
+  }
+  // Kopf wie auf den Menueseiten.
+  static void kopf(M5Canvas &c, int y0) {
+    verlauf(c, y0, 0, 0, 240, 135, 0x0D1528, 0x080D1A);
+    verlauf(c, y0, 0, 0, 240, 24, 0x2C5191, 0x162B52);
+    c.drawFastHLine(0, -y0, 240, hex(0x5C82C4));
+    c.fillRect(0, 24 - y0, 240, 2, hex(0xE3A61A));
   }
 
 private:
@@ -1038,10 +1115,9 @@ private:
     }
   }
 
-  static void balken(M5Canvas &c, const char *name, int wert, int x, int y, uint16_t f, uint16_t voll) {
-    textLinks(c, SCHRIFT_MITTEL, name, x, y + 4, f);
-    c.drawRect(x, y + 8, 66, 9, f);
-    c.fillRect(x + 1, y + 9, 64 * wert / 100, 7, voll);
+  static void balken(M5Canvas &c, int y0, const char *name, int wert, int x, int y, uint16_t f) {
+    schattenText(c, SCHRIFT_MITTEL, name, x, y - y0, f);
+    leiste(c, y0, x, y + 4, 62, 9, wert * 10, wert < 30 ? 0xFF8A78 : 0x8BE58F, wert < 30 ? 0xB0241A : 0x23934A);
   }
 
   // Ein Pokal, der auf dem Regal (baseY) steht; stufe 0 = gesperrt, 1..3 waechst.
@@ -1049,55 +1125,58 @@ private:
   // Absolute y, im Streifen-Renderer mit "- y0" (Canvas clippt selbst).
   // Siehe ui/buddy_vorschau.html + UI-SPEC "Kruemel-Hintergruende".
   void fensterHintergrund(M5Canvas &c, int y0, int W) {
-    c.fillScreen(c.color565(11, 17, 32));                           // Wand (dunkel)
-    // Boden + Kante + 3 Dielenfugen
-    c.fillRect(0, 112 - y0, W, 23, c.color565(46, 33, 20));
-    c.fillRect(0, 110 - y0, W, 2, c.color565(74, 54, 38));
-    const uint16_t fuge = c.color565(36, 26, 16);
-    c.drawFastVLine(40,  112 - y0, 23, fuge);
-    c.drawFastVLine(110, 112 - y0, 23, fuge);
-    c.drawFastVLine(185, 112 - y0, 23, fuge);
-    c.fillEllipse(78, 126 - y0, 60, 7, c.color565(36, 48, 73));     // Teppich
-    // Fenster links mit Mond + Sternen
-    const uint16_t rahmen = c.color565(55, 69, 106);
-    c.fillRoundRect(10, 42 - y0, 52, 44, 2, c.color565(22, 40, 74));
-    c.drawRoundRect(10, 42 - y0, 52, 44, 2, rahmen);
-    c.drawRoundRect(11, 43 - y0, 50, 42, 1, rahmen);
-    c.drawFastVLine(36, 42 - y0, 44, rahmen);
-    c.drawFastHLine(10, 64 - y0, 52, rahmen);
-    c.fillCircle(52, 52 - y0, 5, c.color565(244, 192, 30));
-    const uint16_t stern = c.color565(174, 184, 208);
-    c.fillCircle(20, 50 - y0, 1, stern);
-    c.fillCircle(27, 56 - y0, 1, stern);
-    // Wandbild Mitte mit kleinem Herz
-    c.fillRoundRect(98, 40 - y0, 30, 22, 1, c.color565(22, 40, 74));
-    c.drawRoundRect(98, 40 - y0, 30, 22, 1, rahmen);
-    const uint16_t herz = c.color565(244, 192, 30);
-    c.fillCircle(110, 51 - y0, 3, herz);
-    c.fillCircle(116, 51 - y0, 3, herz);
-    c.fillTriangle(107, 52 - y0, 119, 52 - y0, 113, 59 - y0, herz);
-    // Pflanze links unten
-    c.fillRect(8, 118 - y0, 14, 12, c.color565(107, 74, 40));
-    const uint16_t blatt = c.color565(46, 107, 58);
-    c.fillEllipse(11, 112 - y0, 4, 7, blatt);
-    c.fillEllipse(18, 110 - y0, 4, 8, blatt);
-    c.fillEllipse(24, 113 - y0, 4, 7, blatt);
-    // Heuhaufen (gross, vor Krümel/Laune-Leiste gezeichnet)
-    c.fillEllipse(152, 123 - y0, 80, 19, c.color565(168, 140, 66));
-    c.fillEllipse(128, 113 - y0, 36, 12, c.color565(184, 154, 70));
-    c.fillEllipse(120, 106 - y0, 19, 9,  c.color565(201, 169, 74));
-    const uint16_t dunkel = c.color565(122, 94, 34);
-    c.drawLine(88,  122 - y0, 110, 117 - y0, dunkel);
-    c.drawLine(118, 127 - y0, 146, 122 - y0, dunkel);
-    c.drawLine(150, 118 - y0, 178, 121 - y0, dunkel);
-    c.drawLine(184, 125 - y0, 212, 122 - y0, dunkel);
-    c.drawLine(198, 118 - y0, 224, 120 - y0, dunkel);
-    c.drawLine(112, 124 - y0, 90,  127 - y0, dunkel);
-    const uint16_t hell = c.color565(216, 190, 106);
-    c.drawLine(115, 101 - y0, 111, 94 - y0, hell);
-    c.drawLine(122, 100 - y0, 124, 92 - y0, hell);
-    c.drawLine(130, 102 - y0, 136, 95 - y0, hell);
-    c.drawLine(140, 105 - y0, 147, 99 - y0, hell);
+    verlauf(c, y0, 0, 0, W, 106, 0x1D2A4E, 0x111A33);                     // Wand
+    for (int x = 12; x < W; x += 24) c.drawFastVLine(x, -y0, 106, hex(0x1B2745));   // Tapete
+    verlauf(c, y0, 0, 104, W, 7, 0x6B4E33, 0x3E2B1B);                     // Fussleiste
+    c.drawFastHLine(0, 104 - y0, W, hex(0x8F6C48));
+    verlauf(c, y0, 0, 111, W, 24, 0x6A4A2C, 0x35230F);                    // Dielen, perspektivisch
+    static const int16_t FUGE[7][2] = { {-6,-50}, {38,14}, {80,72}, {122,128}, {164,186}, {206,244}, {246,300} };
+    for (auto &f : FUGE) c.drawLine(f[0], 111 - y0, f[1], 135 - y0, hex(0x2C1D0F));
+    c.drawFastHLine(0, 111 - y0, W, hex(0x241709));
+    // Fenster: Nachthimmel, Mond, Sterne, Holzrahmen, Sims
+    licht(c, y0, 36, 64, 74, 62, 10, 20, 46);
+    verlauf(c, y0, 7, 39, 58, 50, 0x8A6844, 0x4B3420, 3);
+    verlauf(c, y0, 11, 43, 50, 42, 0x0C1B45, 0x3B5C96);
+    licht(c, y0, 50, 53, 24, 20, 60, 56, 40, 11, 61, 43, 85);
+    c.fillCircle(50, 53 - y0, 6, hex(0xF6E7B4)); c.fillCircle(48, 51 - y0, 1, hex(0xDCC98C)); c.fillCircle(52, 55 - y0, 1, hex(0xDCC98C));
+    static const uint8_t ST[7][2] = { {16,48}, {23,55}, {30,47}, {18,69}, {28,74}, {44,71}, {55,76} };
+    for (int i = 0; i < 7; i++) c.drawPixel(ST[i][0], ST[i][1] - y0, hex(i & 1 ? 0xB9C8EA : 0xFFFFFF));
+    c.fillEllipse(24, 88 - y0, 16, 8, hex(0x1A2C4E)); c.fillEllipse(50, 88 - y0, 14, 6, hex(0x16264A));   // Huegel
+    c.fillRect(35, 43 - y0, 3, 42, hex(0x6E5033)); c.drawFastVLine(35, 43 - y0, 42, hex(0x97744E));
+    c.fillRect(11, 63 - y0, 50, 3, hex(0x6E5033)); c.drawFastHLine(11, 63 - y0, 50, hex(0x97744E));
+    c.drawFastHLine(9, 39 - y0, 54, hex(0xB08A5E));
+    verlauf(c, y0, 3, 86, 66, 6, 0xA27C52, 0x5A3F27, 2);
+    // Wandbild mit Herz
+    licht(c, y0, 114, 58, 28, 22, -22, -22, -22);
+    verlauf(c, y0, 96, 38, 34, 27, 0xE8BE58, 0x8A6014, 2);
+    verlauf(c, y0, 99, 41, 28, 21, 0x2B4474, 0x14233F);
+    const uint16_t herz = hex(0xF0605C);
+    c.fillCircle(110, 49 - y0, 4, herz); c.fillCircle(116, 49 - y0, 4, herz); c.fillTriangle(106, 51 - y0, 120, 51 - y0, 113, 59 - y0, herz);
+    c.fillCircle(109, 48 - y0, 1, hex(0xFFC4BC));
+    // Teppich mit Ringen
+    licht(c, y0, 80, 128, 72, 11, -26, -22, -16);
+    c.fillEllipse(78, 125 - y0, 64, 8, hex(0x8D3540)); c.fillEllipse(78, 125 - y0, 58, 6, hex(0xD9A54A)); c.fillEllipse(78, 125 - y0, 54, 5, hex(0x9E3E48)); c.fillEllipse(78, 125 - y0, 34, 3, hex(0xB9545A));
+    // Heuhaufen
+    licht(c, y0, 156, 131, 92, 12, -34, -28, -20);
+    static const int16_t HEU[5][4] = { {152,125,80,17}, {128,115,38,13}, {182,117,34,11}, {120,107,20,9}, {146,112,24,10} };
+    static const uint32_t HF[5] = { 0xA88C42, 0xB89A46, 0xB29444, 0xC9A94A, 0xC2A248 };
+    for (int i = 0; i < 5; i++) c.fillEllipse(HEU[i][0], HEU[i][1] - y0, HEU[i][2], HEU[i][3], hex(HF[i]));
+    for (int i = 0; i < 74; i++) {                                        // Halme
+      const int k = i % 5, wx = (i * 37 % 100 - 50) * HEU[k][2] / 60, wy = (i * 53 % 100 - 50) * HEU[k][3] / 75;
+      const int x = HEU[k][0] + wx, y = HEU[k][1] + wy - y0, l = 7 + i % 8, st = i * 7 % 9 - 4;
+      c.drawLine(x - l / 2, y + st / 2, x + l / 2, y - st / 2, hex(i % 3 == 0 ? 0x7E6424 : i % 3 == 1 ? 0xE6CB7C : 0xD4B45C));
+    }
+    for (int i = 0; i < 9; i++) c.drawLine(106 + i * 6, 101 + (i * 5 % 7) - y0, 101 + i * 7, 91 + (i * 3 % 8) - y0, hex(0xD9BC68));
+    licht(c, y0, 128, 100, 60, 20, 26, 22, 8, 0, 240, 92, 135); licht(c, y0, 176, 136, 70, 14, -24, -20, -10);
+    // Topfpflanze
+    c.fillEllipse(15, 131 - y0, 10, 2, hex(0x2A1B0D));
+    static const int16_t BL[5][4] = { {7,110,4,8}, {15,105,4,10}, {23,109,4,8}, {11,113,3,7}, {19,113,3,7} };
+    for (int i = 0; i < 5; i++) { c.fillEllipse(BL[i][0], BL[i][1] - y0, BL[i][2], BL[i][3], hex(i < 3 ? 0x2F7A44 : 0x3F9857)); c.drawFastVLine(BL[i][0], BL[i][1] - BL[i][3] + 2 - y0, BL[i][3], hex(0x7CC98A)); }
+    verlauf(c, y0, 8, 119, 15, 12, 0xC8794A, 0x7E4326, 2); verlauf(c, y0, 6, 117, 19, 4, 0xDE9462, 0xA25C36, 1);
+    // Mondlicht faellt auf den Boden
+    licht(c, y0, 60, 120, 66, 14, 12, 18, 34, 0, 240, 111, 135);
+    // Tafel fuer Name und Werte (hinter Kruemel)
+    tafel(c, y0, W - 80, 28, 78, 102, 7);
   }
 
   // Flaechiger Hintergrund fuer den Trophaeenraum (Vitrine/Schrank).
@@ -1105,30 +1184,26 @@ private:
   // Trophaeenraum-Hintergrund nach ui-Vorlage (Holzregal mit 2 Faechern).
   // Absolute y, im Streifen-Renderer mit "- y0" (Canvas clippt selbst).
   void raumHintergrund(M5Canvas &c, int y0, int W) {
-    c.fillScreen(c.color565(16, 30, 54));                           // Nachtblau
-    const uint16_t holz  = c.color565(176, 112, 52);
-    const uint16_t hell  = c.color565(214, 150, 84);
-    const uint16_t dunkel= c.color565(112, 66, 28);
-    // Rahmen (aussen dunkel, innen Holz) + Beine
-    c.fillRect(13, 106 - y0, 6, 5, dunkel);
-    c.fillRect(221, 106 - y0, 6, 5, dunkel);
-    c.fillRoundRect(10, 24 - y0, 220, 84, 6, dunkel);
-    c.fillRoundRect(11, 24 - y0, 218, 82, 5, holz);
-    c.drawFastHLine(16, 25 - y0, 208, hell);                         // Licht auf oberer Leiste
-    c.drawFastVLine(12, 30 - y0, 72, hell);                          // Licht auf linkem Pfosten
-    // Rueckwand: zwei Faecher, oben je etwas dunkler (Schatten der Leiste)
+    verlauf(c, y0, 0, 0, W, 135, 0x1F3260, 0x0A1124);
+    licht(c, y0, 120, 0, 150, 40, 14, 22, 44);
+    licht(c, y0, 120, 113, 128, 9, -20, -24, -30);
+    verlauf(c, y0, 13, 106, 7, 6, 0x5A3517, 0x2E1909); verlauf(c, y0, 220, 106, 7, 6, 0x5A3517, 0x2E1909);
+    verlauf(c, y0, 9, 23, 222, 86, 0x6B3E1A, 0x3C210C, 6);
+    verlauf(c, y0, 10, 24, 220, 83, 0xD9975A, 0x8A5426, 5);
+    c.drawFastHLine(16, 24 - y0, 208, hex(0xF5C48C));
+    for (int i = 0; i < 9; i++) c.drawFastHLine(18 + i * 53 % 170, 26 + i % 3 - y0, 24 + i * 7 % 20, hex(0xB87840));   // Maserung
     for (int r = 0; r < 2; r++) {
       const int fy = r == 0 ? 30 : 64, fh = r == 0 ? 28 : 31;
-      c.fillRect(17, fy - y0, 206, fh, c.color565(44, 31, 20));
-      c.fillRect(17, fy - y0, 206, 4, c.color565(30, 21, 13));
+      verlauf(c, y0, 17, fy, 206, fh, 0x1E130A, 0x573A22);                // Rueckwand, oben im Schatten
+      for (int x = 58; x < 220; x += 41) c.drawFastVLine(x, fy - y0, fh, hex(0x2A1B0F));
+      c.drawFastVLine(17, fy - y0, fh, hex(0x150C05)); c.drawFastVLine(222, fy - y0, fh, hex(0x8A5A30));
     }
-    // Regalbretter (stehen seitlich etwas ueber) mit Licht- und Schattenkante
     static const int BRETT[2] = { 58, 95 };
     for (int r = 0; r < 2; r++) {
       const int by = BRETT[r];
-      c.fillRoundRect(13, by - y0, 214, 6, 2, holz);
-      c.drawFastHLine(15, by - y0, 210, hell);
-      c.drawFastHLine(15, by + 5 - y0, 210, dunkel);
+      verlauf(c, y0, 13, by, 214, 7, 0xE0A263, 0x7A481E, 2);
+      c.drawFastHLine(15, by - y0, 210, hex(0xFAD09A));
+      if (r == 0) licht(c, y0, 120, by + 7, 106, 7, -26, -20, -14, 17, 223, by + 7, by + 14);
     }
   }
 

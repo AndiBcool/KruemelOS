@@ -43,17 +43,22 @@ Before updating, read the notes on the release page. They explain how to keep Kr
 | **Buddy** | Krümel the guinea pig: feeding, petting, levels, trophies, a secret room with a game, finds and a diary. Can also be fed and petted with NFC stickers (NFC > Feed Krümel). Krümel is happy about every device and network you find. |
 | **Notes** | Type texts and save them to the SD card |
 | **SD card** | Browse files, transfer files in the browser (Wi-Fi or own hotspot), use as a USB drive on a PC |
-| **Settings** | German/English, brightness, large or huge font, colors, three menu styles, sound, firmware update from the SD card, notice about new versions, with a reminder from Krümel every 30 minutes (when connected to Wi-Fi, the version list on GitHub is checked at most once a day; can be turned off under "Updates") |
+| **Settings** | German/English, brightness, large or huge font, dark or light color scheme, three menu styles, sound, firmware update from the SD card, notice about new versions, with a reminder from Krümel every 30 minutes (when connected to Wi-Fi, the version list on GitHub is checked at most once a day; can be turned off under "Updates") |
 
 ## Screenshots
 
 | | |
 |:---:|:---:|
-| <img src="docs/bilder/menue_en.png" width="360"><br>**Main menu** – one large field per function. Browse with the arrow keys, open with Enter. | <img src="docs/bilder/menue_kacheln_en.png" width="360"><br>**Tile menu** – alternative style: icon on the left, name on the right, selection in yellow. |
-| <img src="docs/bilder/buddy_en.png" width="360"><br>**Buddy page** – Krümel in his room, with level, experience, hunger and mood. | <img src="docs/bilder/geheimraum_en.png" width="360"><br>**Secret room** – from level 4: the cucumber game, finds and the diary. |
-| <img src="docs/bilder/musik_en.png" width="360"><br>**Music player** – plays MP3, WAV and FLAC from the `/Musik` folder on the SD card. | <img src="docs/bilder/einstellungen_en.png" width="360"><br>**Settings** – setting on the left, value on the right. Yellow = on, gray = off. |
+| <img src="docs/bilder/start_en.png" width="360"><br>**Start screen** – Krümel says hello, the bottom line shows what is ready. | <img src="docs/bilder/menue_en.png" width="360"><br>**Main menu** – one large field per function, with news right inside it. Browse with the arrow keys, open with Enter. |
+| <img src="docs/bilder/menue_kacheln_en.png" width="360"><br>**Tile menu** – alternative style: icon on the left, name on the right, selection in yellow. | <img src="docs/bilder/menue_kruemel_en.png" width="360"><br>**A visit in the menu** – if you leave the keys alone for a while, Krümel drops by and says something (always in German). |
+| <img src="docs/bilder/suche_en.png" width="360"><br>**Wi-Fi scan** – networks show up while scanning. The closer to the center, the stronger the signal. | <img src="docs/bilder/netze_en.png" width="360"><br>**Network list** – a lock for protected networks, bars for signal strength. |
+| <img src="docs/bilder/gps_en.png" width="360"><br>**GPS search** – shows how many of the four satellites you need are received well. | <img src="docs/bilder/uhr_en.png" width="360"><br>**Clock** – the landscape changes with the time of day. |
+| <img src="docs/bilder/wecker_en.png" width="360"><br>**Alarm** – rings with picture and sound, `S` snoozes for five minutes. | <img src="docs/bilder/musik_en.png" width="360"><br>**Music player** – plays MP3, WAV and FLAC from the `/Musik` folder on the SD card. |
+| <img src="docs/bilder/buddy_en.png" width="360"><br>**Buddy page** – Krümel at home, with level, experience, hunger and mood. | <img src="docs/bilder/trophaeen_en.png" width="360"><br>**Trophies** – one cup for each area. |
+| <img src="docs/bilder/geheimraum_en.png" width="360"><br>**Secret room** – from level 4: the cucumber game, finds and the diary. | <img src="docs/bilder/system_en.png" width="360"><br>**System** – version, free memory, uptime, battery and update from the SD card. |
+| <img src="docs/bilder/einstellungen_en.png" width="360"><br>**Settings** – setting on the left, value on the right. Yellow = on, dark = off. | <img src="docs/bilder/hell_menue_en.png" width="360"><br>**Light color scheme** – calm gray with steel blue, under Settings > Colors. |
 
-The pictures are drawn on a PC with the same drawing commands the firmware uses (`python werkzeuge/bildschirme.py`, needs `pillow` and `qrcode`).
+The pictures are drawn on a PC with the real program code of the firmware. They show the current state of this repository. The new look is not part of release v1.3 yet, it comes with the next version.
 
 ## Second screen (optional)
 
@@ -91,7 +96,7 @@ All radio and security functions are meant for **authorized tests on your own ha
 - `lib/` – Ed25519/X25519 and the audio decoders
 - `ui/` – UI templates and specification
 - `sd_vorlagen/` – files for the SD card (IR codes from Flipper-IRDB, NFC template, quick texts)
-- `werkzeuge/` – helper scripts (sprite conversion, screenshots)
+- `werkzeuge/` – helper scripts (sprite conversion, drawings for menu and scenes)
 - `webflasher/` – web page for installing from the browser ([online](https://andibcool.github.io/KruemelOS/)). Put the full image from the release into `webflasher/firmware/`.
 - `docs/bilder/` – pictures for this page
 

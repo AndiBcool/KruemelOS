@@ -90,36 +90,54 @@ public:
     startAb = millis();
   }
 
-  // Rueckgabe true: neu zeichnen.
+  // Rueckgabe true: fertig, neu zeichnen. Gesucht wird Kanal fuer Kanal im Hintergrund,
+  // damit die Anzeige weiterlaeuft und Funde sofort erscheinen (gefunden()).
   bool takt() {
     if (verbindet) return verbindenTakt();
-    // Kurz warten, damit vorher "Suche laeuft" auf dem Schirm steht:
-    if (!laeuft || millis() - startAb < 60) return false;
-    int n = suchen();
-    if (n <= 0 && !gewollt) {        // zweiter Versuch mit frisch gestartetem Funk
+    if (!laeuft || autoScan || millis() - startAb < 60) return false;
+    if (!kanal) { zweiterVersuch = false; suchlaufVorbereiten(); kanalSuchen(1); return false; }
+    const int n = WiFi.scanComplete();
+    if (n == WIFI_SCAN_RUNNING) return false;
+    if (n >= 0) klappt = true;
+    for (int i = 0; i < n; i++) aufnehmen(i);
+    WiFi.scanDelete();
+    if (kanal < 13) { kanalSuchen(kanal + 1); return false; }
+    if (roh.empty() && !gewollt && !zweiterVersuch) {   // zweiter Versuch mit frisch gestartetem Funk
+      zweiterVersuch = true;
       WiFi.mode(WIFI_OFF);
       delay(200);
-      n = suchen();
+      suchlaufVorbereiten();
+      kanalSuchen(1);
+      return false;
     }
+    kanal = 0;
     laeuft = false;
-    fehler = n < 0;
+    fehler = !klappt;
+    diagnose = String(T("Funk ", "Radio ")) + (funkAn ? "ok" : T("FEHLER", "ERROR")) + "  Code " + (klappt ? (int)roh.size() : -2) + "  E" + landFehler +
+               "  " + (int)(ESP.getFreeHeap() / 1024) + "/" + (int)(ESP.getMaxAllocHeap() / 1024) + " KB";
+    Serial.println("[WLAN] " + diagnose);
     neue = 0;
-    liste.clear();
+    for (const Netz &r : roh) merken(r.bssid);
     wahl = 0;
-    for (int i = 0; i < n; i++) {
-      merken(WiFi.BSSID(i));
-      liste.push_back({ WiFi.SSID(i), WiFi.BSSIDstr(i), (int)WiFi.RSSI(i),
-                        (uint8_t)WiFi.channel(i), WiFi.encryptionType(i) });
-    }
-    WiFi.scanDelete();
+    liste.swap(roh);
+    roh.clear(); roh.shrink_to_fit();
     std::sort(liste.begin(), liste.end(),
               [](const Netz &a, const Netz &b) { return a.dbm > b.dbm; });
     if (liste.size() > 60) liste.resize(60);
     return true;
   }
 
+  // Bisherige Funde des laufenden Suchlaufs.
+  const std::vector<Netz> &gefunden() const { return roh; }
+
   // Seite verlassen. Eine bestehende Verbindung bleibt erhalten.
   void beenden() {
+    if (laeuft && kanal) {                     // Suchlauf abbrechen und sein Ende abwarten
+      esp_wifi_scan_stop();
+      for (int i = 0; i < 30 && WiFi.scanComplete() == WIFI_SCAN_RUNNING; i++) delay(10);
+    }
+    kanal = 0;
+    roh.clear(); roh.shrink_to_fit();
     laeuft = false;
     ansicht = LISTE;
     kennwort = "";
@@ -193,6 +211,10 @@ private:
   Preferences sp;
   uint32_t startAb = 0;
   bool gewollt = false;              // Nutzer moechte verbunden sein
+  uint8_t kanal = 0;                 // Suchlauf: gerade abgefragter Kanal, 0 = ruht
+  bool klappt = false, zweiterVersuch = false, funkAn = true;
+  int landFehler = 0;
+  std::vector<Netz> roh;             // Funde des laufenden Suchlaufs
   bool autoScan = false;             // Hintergrund-Suchlauf beim Start laeuft
   String zielName, zielKennwort, fehlerBei;
   volatile int grund = 0;
@@ -264,33 +286,40 @@ private:
   }
 
   // Ablauf wie im Espressif-Beispiel WiFiScan: STA, trennen, 100 ms, suchen.
-  int suchen() {
-    bool an = true;
-    esp_err_t e = ESP_OK;
+  void suchlaufVorbereiten() {
+    funkAn = true; landFehler = 0; klappt = false;
+    roh.clear();
     funkFrei();
-    if (!gewollt) {                  // eine Verbindung nicht kappen
-      an = WiFi.mode(WIFI_STA);
-      WiFi.disconnect();
-      delay(100);
-      wifi_country_t land = {};      // Deutschland: Kanal 1 bis 13
-      memcpy(land.cc, "DE", 3);
-      land.schan = 1;
-      land.nchan = 13;
-      land.policy = WIFI_COUNTRY_POLICY_MANUAL;
-      e = esp_wifi_set_country(&land);
-    }
-    const int n = WiFi.scanNetworks();
-    diagnose = String(T("Funk ", "Radio ")) + (an ? "ok" : T("FEHLER", "ERROR")) + "  Code " + n + "  E" + (int)e +
-               "  " + (int)(ESP.getFreeHeap() / 1024) + "/" + (int)(ESP.getMaxAllocHeap() / 1024) + " KB";
-    Serial.println("[WLAN] " + diagnose);
-    return n;
+    if (gewollt) return;             // eine Verbindung nicht kappen
+    funkAn = WiFi.mode(WIFI_STA);
+    WiFi.disconnect();
+    delay(100);
+    wifi_country_t land = {};        // Deutschland: Kanal 1 bis 13
+    memcpy(land.cc, "DE", 3);
+    land.schan = 1;
+    land.nchan = 13;
+    land.policy = WIFI_COUNTRY_POLICY_MANUAL;
+    landFehler = (int)esp_wifi_set_country(&land);
+  }
+  void kanalSuchen(uint8_t k) { kanal = k; WiFi.scanNetworks(true, false, false, 300, k); }
+  // Ein Netz taucht oft auch auf den Nachbarkanaelen auf: nur einmal, mit dem besten Wert.
+  void aufnehmen(int i) {
+    const String id = WiFi.BSSIDstr(i);
+    for (Netz &r : roh) if (r.bssid == id) { r.dbm = max(r.dbm, (int)WiFi.RSSI(i)); return; }
+    if (roh.size() < 100) roh.push_back({ WiFi.SSID(i), id, (int)WiFi.RSSI(i), (uint8_t)WiFi.channel(i), WiFi.encryptionType(i) });
   }
 
   std::vector<uint32_t> bekannt;     // Pruefsummen gesehener Sender, bis zum Ausschalten
-  void merken(const uint8_t *b) {
-    if (!b || bekannt.size() >= 300) return;
+public:
+  static uint32_t kennung(const String &bssid) {
     uint32_t h = 2166136261u;
-    for (int i = 0; i < 6; i++) h = (h ^ b[i]) * 16777619u;
+    for (size_t i = 0; i < bssid.length(); i++) h = (h ^ (uint8_t)bssid[i]) * 16777619u;
+    return h;
+  }
+private:
+  void merken(const String &bssid) {
+    if (bekannt.size() >= 300) return;
+    const uint32_t h = kennung(bssid);
     if (std::find(bekannt.begin(), bekannt.end(), h) != bekannt.end()) return;
     bekannt.push_back(h);
     neue++;

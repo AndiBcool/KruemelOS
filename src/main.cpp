@@ -13,7 +13,9 @@
 #include "tastatur_adv.h"
 #include "text.h"
 #include "funkwechsel.h"
+#include "stil.h"
 #include "buddy.h"
+#include "szenen.h"
 #include "geraet.h"
 #include "wlan.h"
 #include "gps.h"
@@ -94,8 +96,7 @@ static const Farben FARBEN[] = {
   // Werte aus ui/UI-SPEC.md (RGB565, nicht aus Hex geschaetzt): waermeres Gelb
   // (0xF603) auf dunklem Grund (0x0884); gewaehlt = graue Schrift/Symbol (0x6B90).
   { "Dunkel", 0x0884, 0xFFFF, 0x9D16, 0x19CD, 0xFFFF, 0xF603, 0x6B90 },
-  { "Hell",   0xFFFF, 0x0000, 0x4208, 0x0011, 0xFFFF, 0x0011, 0xFFFF },
-  { "Gelb",   0x0000, 0xFFE0, 0xFFE0, 0xFFE0, 0x0000, 0xFFE0, 0x0000 },
+  { "Hell",   0xCE9B, 0x0000, 0x4208, 0x19EB, 0xFFFF, 0x19EB, 0xFFFF },   // Hellgrau mit Stahlblau
 };
 static const int FARBEN_N = sizeof(FARBEN) / sizeof(FARBEN[0]);
 
@@ -151,8 +152,10 @@ static const char *NETZ_MENU_TITEL_EN[] = { "Find network devices", "Wi-Fi log (
 enum Icon : uint8_t {
   IC_NONE, IC_WLAN, IC_BT, IC_GPS, IC_UHR, IC_LORA, IC_NFC, IC_SUBGHZ,
   IC_IR, IC_MP3, IC_BUDDY, IC_NOTIZ, IC_SD, IC_EINST,
-  IC_SEARCH, IC_NODES, IC_RADAR, IC_BULB, IC_SPEAKER, IC_FOLDER, IC_FILE, IC_TV, IC_AKKU, IC_MIC, IC_SAT, IC_KOMPASS
+  IC_SEARCH, IC_NODES, IC_RADAR, IC_BULB, IC_SPEAKER, IC_FOLDER, IC_FILE, IC_TV, IC_AKKU, IC_MIC, IC_SAT, IC_KOMPASS,
+  IC_WAAGE              // ab hier nur im grossen Hauptmenue (stil::symbol), menuIcon() kennt sie nicht
 };
+static_assert(IC_BUDDY == stil::KRUEMEL && IC_WAAGE <= SYM_N, "werkzeuge/symbole.py passt nicht zu enum Icon");
 static int iconFuer(Seite s) {
   switch (s) {
     case S_WLANMENU: case S_WLAN: case S_NETZ: case S_WLANANA: case S_DEAUTH: return IC_WLAN;
@@ -308,6 +311,7 @@ static bool     nachrichtNeu = false;
 static uint32_t nachrichtAb = 0, boteAb = 0;
 static uint8_t  boteStufe = 0;
 static const char *boteText = nullptr;   // eigener Text (Zweitbildschirm-Hinweis), sonst "Neue Nachricht!"
+static int      loraNeu = 0, espNeu = 0; // angekommen, waehrend der Chat nicht offen war
 static void neueNachricht() {
   boteText = nullptr;
   ton.spielen(TON_MELDUNG);
@@ -387,7 +391,17 @@ static bool uhrzeit(tm &z) {
   return true;
 }
 
-static const Farben  &farbe()   { return FARBEN[farbWahl]; }
+static Farben farbeJetzt;
+static const Farben  &farbe() {
+  static int gilt = -1;
+  if (gilt != farbWahl) { gilt = farbWahl; farbeJetzt = FARBEN[farbWahl]; }
+  return farbeJetzt;
+}
+// Schrift auf gelbem Grund: in den flachen Menues grau wie gewohnt, auf den abgesetzten Seiten dunkel.
+static void auswahlDunkel(bool ja) {
+  farbe();
+  farbeJetzt.wahlText = ja && farbWahl == 0 ? 0x1906 : FARBEN[farbWahl].wahlText;
+}
 static const Schrift &schrift() { return schriftWahl ? SCHRIFT_GROSS : SCHRIFT_MITTEL; }
 
 static void helligkeitSetzen() { display.setBrightness(helligkeit * 255 / 100); }
@@ -397,7 +411,7 @@ static void einstellungenLaden() {
   helligkeit  = constrain(speicher.getInt("hell", 80), 20, 100);
   schriftWahl = constrain(speicher.getInt("schrift", 0), 0, 1);
   sprache     = constrain(speicher.getInt("sprache", 0), 0, 1);
-  farbWahl    = constrain(speicher.getInt("farbe", 0), 0, FARBEN_N - 1);
+  farbWahl    = speicher.getInt("farbe", 0) == 1;   // 2 war "Gelb" (bis v1.3): jetzt Dunkel
   ton.staerke = constrain(speicher.getInt("ton", 1), 0, 2);
   kruemelTon  = speicher.getInt("kton", 1) != 0;
   menuStil    = constrain(speicher.getInt("mstil", 0), 0, 2);
@@ -421,9 +435,7 @@ static void einstellungenLaden() {
 // --- Zeichnen ---------------------------------------------------------
 static bool titelLaeuft = false;   // Titel ist Lauftext -> regelmaessig neu zeichnen
 static uint8_t zweitAnsicht();
-static void rahmen(const char *titel, const char *rechts, const char *hilfe) {
-  mit.titel(titel);
-  if (zweit.an && zweitAnsicht() != KS_LISTE) zweit.hinweis(titel, hilfe);
+static void rahmenFlach(const char *titel, const char *rechts, const char *hilfe) {
   const Farben &f = farbe();
   bild.fillScreen(f.hg);
   bild.fillRect(0, 0, W, KOPF, f.kopf);
@@ -498,11 +510,179 @@ static void rahmen(const char *titel, const char *rechts, const char *hilfe) {
 
   textLinks(bild, SCHRIFT_KLEIN, hilfe, 8, H - 5, f.info);
 }
+static void fussStatus(const char *t, uint16_t f) { stil::fussStatus(t, f, farbe().text, farbe().info, farbe().hg); }
+// flach = true: Hauptmenue (die kleinen Menue-Stile bleiben ganz flach). Sonst abgesetzt.
+static bool   istFlach = false;
+static void rahmen(const char *titel, const char *rechts, const char *hilfe, bool flach = false) {
+  mit.titel(titel);
+  if (zweit.an && zweitAnsicht() != KS_LISTE) zweit.hinweis(titel, hilfe);
+  istFlach = flach;
+  if (flach) { rahmenFlach(titel, rechts, hilfe); return; }
+  auswahlDunkel(true);
+  mit.wahlFarbe(farbe().wahlText);
+  const Farben &f = farbe();
+  const uint16_t rollen[] = { f.hg, f.text, f.info, f.kopf, f.kopfText, f.wahl, f.wahlText };
+  stil::laden(farbWahl, rollen, 7);
+  bild.fillScreen(f.hg);
+  // Kopf: Verlauf, helle Oberkante, auslaufende Zierlinie, weicher Schatten darunter.
+  stil::flaeche(0, 0, W, KOPF - 2, 0, stil::KO, 8);
+  stil::zeile(0, 0, W, stil::KLICHT);
+  for (int i = 0; i < 16; i++) for (int k = 1; k <= 2; k++) stil::zeile(i * W / 16, KOPF - k, W / 16, stil::GL + i);
+  stil::zeile(0, KOPF, W, stil::HG1); stil::zeile(0, KOPF + 1, W, stil::HG2);
+  const uint16_t still = stil::farbton(stil::STILL);
+
+  // Rechts im Kopf, von aussen nach innen: Akku -> Empfangszeichen -> Uhr/Position.
+  // "grenze" ist die linke Kante des schon belegten rechten Blocks; so ueberlappt
+  // sich nichts, egal wie breit der Akkuwert gerade ist.
+  int grenze;
+  if (akkuStil == 1) {                      // Batterie-Symbol statt Prozentzahl
+    const int bw = 22, bh = 12, bx = W - 8 - 2 - bw, by = 6;
+    stil::flaeche(bx, by, bw, bh, 3, stil::STILL);
+    stil::flaeche(bx + bw, by + 3, 2, bh - 6, 1, stil::STILL);   // Pluspol
+    stil::flaeche(bx + 1, by + 1, bw - 2, bh - 2, 2, stil::KO + 5);
+    const int fuell = (bw - 4) * max(akku, 0) / 100;
+    if (fuell > 0) stil::flaeche(bx + 2, by + 2, fuell, bh - 4, 1, akku <= 15 ? stil::ROT : stil::STILL);
+    grenze = bx - 9;
+  } else {                                  // Prozentzahl (Standard)
+    char a[8];
+    snprintf(a, sizeof a, "%d%%", max(akku, 0));
+    textRechts(bild, SCHRIFT_MITTEL, a, W - 8, 19, akku >= 0 && akku <= 15 ? stil::farbton(stil::ROT) : still);
+    grenze = W - 8 - textBreite(bild, SCHRIFT_MITTEL, a) - 9;
+  }
+
+  if (wlan.verbunden()) {                  // kleines Empfangszeichen links neben dem Akku
+    const int bx = grenze - 11;
+    for (int i = 0; i < 3; i++) bild.fillRect(bx + i * 4, 15 - i * 4, 3, 4 + i * 4, still);
+    grenze = bx - 8;
+  }
+  if (zweit.verbunden()) {                 // Zweitbildschirm verbunden: zwei kleine Bildschirme
+    const int bx = grenze - 15;
+    bild.drawRect(bx, 6, 10, 8, still);
+    bild.fillRect(bx + 5, 10, 10, 8, still);
+    grenze = bx - 8;
+  } else if (zweit.an) {                   // an, aber kein Display da: nur Umrisse
+    const int bx = grenze - 15;
+    bild.drawRect(bx, 6, 10, 8, still);
+    bild.fillRect(bx + 5, 10, 10, 8, f.kopf);
+    bild.drawRect(bx + 5, 10, 10, 8, still);
+    grenze = bx - 8;
+  }
+  if (espnow.an) {                         // ESP-NOW-Anzeige in der Statusleiste
+    char en[16];
+    if (espnow.scanAn) snprintf(en, sizeof en, "%s", T("ESP-NOW sucht", "ESP-NOW scan"));     // gelb = noch nicht verbunden
+    else               snprintf(en, sizeof en, "ESP-NOW K%d", espnow.kanal);  // grün = eingerastet
+    const uint16_t ec = espnow.scanAn ? f.wahl : stil::farbton(stil::GRUEN);
+    textRechts(bild, SCHRIFT_KLEIN, en, grenze, 17, ec);
+    grenze -= textBreite(bild, SCHRIFT_KLEIN, en) + 8;
+  }
+
+  if (rechts && *rechts) {                 // Uhr bzw. Positionszaehler links daneben
+    textRechts(bild, SCHRIFT_MITTEL, rechts, grenze, 19, f.kopfText);
+    grenze -= textBreite(bild, SCHRIFT_MITTEL, rechts) + 8;
+  }
+
+  // Titel links. Passt er nicht, läuft er als Lauftext (Marquee) durch, damit man
+  // ihn komplett lesen kann (z.B. langer Gerätename im ESP-NOW-Chat).
+  const char *titc = titel ? titel : "";
+  const int maxW = grenze - 8;                       // verfügbare Breite links
+  const int tw = textBreite(bild, SCHRIFT_MITTEL, titc) + 1;   // fett
+  titelLaeuft = tw > maxW;                           // Loop zeichnet dann laufend neu
+  if (tw <= maxW) {
+    stil::fett(SCHRIFT_MITTEL, titc, 8, 19, f.kopfText, stil::KSCHATTEN);
+  } else {
+    const int luecke = 28;                           // Abstand vor der Wiederholung
+    const int periode = tw + luecke;
+    const int off = (int)((millis() / 25) % (uint32_t)periode);   // ~40 px/s nach links
+    bild.setClipRect(8, 0, maxW, KOPF - 2);
+    stil::fett(SCHRIFT_MITTEL, titc, 8 - off, 19, f.kopfText, stil::KSCHATTEN);
+    stil::fett(SCHRIFT_MITTEL, titc, 8 - off + periode, 19, f.kopfText, stil::KSCHATTEN);  // nahtloser Umlauf
+    bild.clearClipRect();
+  }
+
+  stil::fusszeile(hilfe, f.text, f.info);
+}
 
 // Vorwaerts-Deklarationen: liste() zeichnet jetzt Symbole und kuerzt Namen,
 // die eigentlichen Funktionen stehen weiter unten.
 static void menuIcon(int ic, int cx, int cy, uint16_t c, uint16_t bg, float s);
 static String passtEin(const Schrift &s, const char *name, int maxB);
+
+// Text, der in maxB Pixel passen muss: passt er nicht, laeuft er durch (laeuft = true, die
+// gewaehlte Zeile) oder wird mit ".." gekuerzt. Die Schrift wird nie kleiner.
+// platz: 0 = Name, 1 = Wert daneben (jeder hat seinen eigenen Takt). plastisch = grosse Kachel.
+static void laufText(int platz, const Schrift &s, const char *text, int x, int maxB, int grund,
+                     uint16_t f, bool laeuft, bool plastisch = false) {
+  const int b = textBreite(bild, s, text);
+  if (b <= maxB) {
+    if (plastisch) stil::fett(s, text, x + (maxB - b) / 2, grund, f, stil::SCHATTEN);
+    else           textLinks(bild, s, text, x, grund, f);
+    return;
+  }
+  if (!laeuft) { textLinks(bild, s, passtEin(s, text, maxB).c_str(), x, grund, f); return; }
+  static String   zuletzt[3];
+  static uint32_t ab[3];
+  if (zuletzt[platz] != text) { zuletzt[platz] = text; ab[platz] = millis(); }
+  const int periode = b + 28;                      // 28 px Abstand vor der Wiederholung
+  const uint32_t t = (millis() - ab[platz]) % (uint32_t)(1000 + periode * 25);
+  const int off = t < 1000 ? 0 : (int)((t - 1000) / 25);      // 1 s stehen, dann ~40 px/s
+  bild.setClipRect(x, grund - s.gross - 6, maxB, s.gross + 13);
+  stil::Stumm still;                               // der Zweitbildschirm bekommt die ganze Liste
+  for (int k = 0; k < 2; k++) {
+    if (plastisch) stil::fett(s, text, x - off + k * periode, grund, f, stil::SCHATTEN);
+    else           textLinks(bild, s, text, x - off + k * periode, grund, f);
+  }
+  bild.clearClipRect();
+  titelLaeuft = true;                              // Loop zeichnet weiter
+}
+struct Raster { int sichtbar, erste, x, w, zeile, th; int y(int i) const { return KOPF + 3 + i * zeile; } };
+static Raster raster(int anzahl, int wahl) {
+  Raster r;
+  r.sichtbar = schriftWahl ? 2 : 3;
+  r.erste = constrain(wahl - r.sichtbar / 2, 0, max(0, anzahl - r.sichtbar));
+  r.x = 6; r.w = W - (anzahl > r.sichtbar ? 18 : 12);
+  r.zeile = (H - KOPF - FUSS) / r.sichtbar; r.th = r.zeile - 4;
+  return r;
+}
+static void rollbalken(const Raster &r, int anzahl) { stil::rollbalken(KOPF + 4, H - KOPF - FUSS - 7, r.erste, r.sichtbar, anzahl); }
+// An = gelbe Flaeche mit dunkler Schrift, Aus = dunkel mit grauer Schrift, sonst neutral.
+static void statusFeld(const char *t, int x, int y, int w, int h, int st, bool laeuft = false) {
+  const Farben &f = farbe();
+  const Schrift &s = schrift();
+  stil::kachel(x, y, w, h, 7, st == 1 ? stil::GEWAEHLT : st == 0 ? stil::AUS : stil::NORMAL);
+  const uint16_t farbig = st == 1 ? f.wahlText : st == 0 ? f.info : f.text;
+  const int tw = textBreite(bild, s, t), grund = y + (h + s.gross) / 2;
+  if (tw > w - 8) laufText(1, s, t, x + 4, w - 8, grund, farbig, laeuft);
+  else            textLinks(bild, s, t, x + (w - tw) / 2, grund, farbig);
+}
+
+// Abgesetzte Zeile der Untermenues: Kachel und Zeichen (dieselben wie im flachen Menue).
+// Rueckgabe: ab hier beginnt der Text.
+static int zeileAbgesetzt(int x, int y, int w, int h, bool akt, int sym) {
+  const Farben &f = farbe();
+  stil::kachel(x, y, w, h, 7, akt ? stil::GEWAEHLT : stil::NORMAL);
+  if (sym == IC_NONE) return x + 10;
+  menuIcon(sym, x + 17, y + h / 2, akt ? f.wahlText : f.wahl, stil::farbton((akt ? stil::AN : stil::FL) + 4), 0.82f);
+  return x + 34;
+}
+static void listeAbgesetzt(int anzahl, int wahl, const char *(*name)(int), String (*wert)(int),
+                           int einIcon, Icon (*iconCb)(int)) {
+  const Farben &f = farbe();
+  const Schrift &s = schrift();
+  const Raster r = raster(anzahl, wahl);
+  for (int i = 0; i < r.sichtbar && r.erste + i < anzahl; i++) {
+    const int nr = r.erste + i, y = r.y(i), grund = y + (r.th + s.gross) / 2;
+    const bool akt = nr == wahl;
+    const int tx = zeileAbgesetzt(r.x, y, r.w, r.th, akt, iconCb ? iconCb(nr) : einIcon);
+    int rechts = r.x + r.w - 7;
+    const String v = wert ? wert(nr) : String();
+    if (v.length()) {
+      textRechts(bild, s, v.c_str(), rechts, grund, akt ? f.wahlText : f.info);
+      rechts -= textBreite(bild, s, v.c_str()) + 6;
+    }
+    laufText(0, s, name(nr), tx, rechts - tx, grund, akt ? f.wahlText : f.text, akt);
+  }
+  rollbalken(r, anzahl);
+}
 
 // Scroll-Liste im Balken-Stil (vereinheitlicht mit dem Hauptmenue):
 // umrandete Kacheln, Symbol links (optional), Text rechts, Wert rechtsbuendig.
@@ -511,6 +691,7 @@ static String passtEin(const Schrift &s, const char *name, int maxB);
 static void liste(int anzahl, int wahl, const char *(*name)(int), String (*wert)(int),
                   int einIcon = IC_NONE, Icon (*iconCb)(int) = nullptr) {
   mit.liste(anzahl, wahl, name, wert, nullptr);
+  if (!istFlach) { listeAbgesetzt(anzahl, wahl, name, wert, einIcon, iconCb); return; }
   const Farben &f = farbe();
   const Schrift &s = schrift();
   const int sichtbar = schriftWahl ? 2 : 3;
@@ -542,8 +723,7 @@ static void liste(int anzahl, int wahl, const char *(*name)(int), String (*wert)
         labelB -= vw + 10;
       }
     }
-    const String nm = passtEin(s, name(nr), labelB);
-    textLinks(bild, s, nm.c_str(), tx, grund, fg);
+    laufText(0, s, name(nr), tx, labelB, grund, fg, akt);
   }
   // Scrollbalken rechts:
   if (anzahl > sichtbar) {
@@ -590,7 +770,7 @@ static String einstWert(int i) {
   switch (i) {
     case 0: return String(helligkeit) + "%";
     case 1: return schriftWahl ? T("Riesig", "Huge") : T("Gross", "Large");
-    case 2: return !sprache ? farbe().name : farbWahl == 0 ? "Dark" : farbWahl == 1 ? "Light" : "Yellow";
+    case 2: return !sprache ? farbe().name : farbWahl ? "Light" : "Dark";
     case 3: return menuStil == 0 ? T("Einzeln", "Single")
                  : menuStil == 1 ? T("Kacheln", "Tiles") : T("Liste", "List");
     case 4: return ton.staerke == 0 ? T("Aus", "Off")
@@ -810,36 +990,58 @@ static String passtEin(const Schrift &s, const char *name, int maxB) {
 
 // Hauptmenue-Stil 0: EINE riesige Kachel, ein Menuepunkt gross. Blaettern
 // mit ; . (Pfeil hoch/runter), Punkte unten zeigen die Position.
+// Farbtabelle fuer die abgesetzte Kachel. Kopf, Hintergrund und Schrift behalten genau die
+// Farben der uebrigen Seiten.
+static void riesenFarben() {
+  const Farben &f = farbe();
+  uint16_t rollen[] = { f.hg, f.text, f.info, f.kopf, f.kopfText, f.wahl, f.wahlText };
+  if (!farbWahl) for (uint16_t &r : rollen) r = stil::wieBisher(r);
+  stil::laden(farbWahl + FARBEN_N, rollen, sizeof rollen / sizeof rollen[0]);
+}
+struct MenueInfo { String z1, z2; uint16_t farbe = 0; int marke = 0; };
+static MenueInfo menueInfo(Seite s);
 static void menueRiesen() {
   mit.liste(MENUE_N, menueWahl, menueName, nullptr, nullptr);
   const Farben &f = farbe();
-  const int x = 24, y = KOPF + 4, w = W - 48, h = (H - FUSS) - (KOPF + 4) - 8;
-  bild.fillRoundRect(x, y, w, h, 10, f.hg);
-  bild.drawRoundRect(x, y, w, h, 10, f.wahl);
-  bild.drawRoundRect(x + 1, y + 1, w - 2, h - 2, 9, f.wahl);   // 2 px gelber Rand
-  // Blaetterpfeile links/rechts neben der Kachel (Navigation real ueber Tasten).
-  const int my = y + h / 2;
-  for (int d = 0; d < 2; d++) {             // 2 px dick
-    bild.drawLine(x - 4, my - 8 + d, x - 10, my + d, f.info);   // links  <
-    bild.drawLine(x - 10, my + d, x - 4, my + 8 + d, f.info);
-    bild.drawLine(x + w + 4, my - 8 + d, x + w + 10, my + d, f.info);   // rechts >
-    bild.drawLine(x + w + 10, my + d, x + w + 4, my + 8 + d, f.info);
+  const int x = 24, y = KOPF + 5, w = W - 48, h = 77;
+  stil::flaeche(x + 1, y + 3, w - 2, h, 11, stil::SCHATTEN);
+  stil::flaeche(x, y, w, h, 11, stil::AR, 6);                    // 2 px goldener Rand mit Verlauf
+  stil::flaeche(x + 2, y + 2, w - 4, h - 4, 9, stil::SCHATTEN);
+  stil::flaeche(x + 3, y + 3, w - 6, h - 6, 8, stil::GF, 8);
+  stil::zeile(x + 11, y + 3, w - 22, stil::GLICHT);
+  const Seite ziel = MENUE[menueWahl].ziel;
+  // Gibt es Neuigkeiten, rueckt das Symbol nach links und macht ihnen Platz.
+  const MenueInfo info = menueInfo(ziel);
+  const int sx = info.z1.length() ? x + 43 : W / 2;
+  stil::mulde(sx - 29, y + 6, 58, 43, 12);
+  stil::symbol(ziel == S_WAAGE ? IC_WAAGE : iconFuer(ziel), sx, y + 27, true);
+  if (info.z1.length()) {
+    const int tx = sx + 39, tb = x + w - 7 - tx;
+    laufText(0, SCHRIFT_KLEIN, info.z1.c_str(), tx, tb, y + 23, info.farbe, true);
+    if (info.z2.length()) laufText(2, SCHRIFT_KLEIN, info.z2.c_str(), tx, tb, y + 40, f.info, true);
   }
-  menuIcon(iconFuer(MENUE[menueWahl].ziel), W / 2, y + 30, f.wahl, f.hg, 1.8f);
-  // Name: SCHRIFT_GROSS, bei Ueberbreite auf MITTEL verkleinern, sonst kuerzen.
-  // Nie ueber den gelben Rand (z.B. "Sub-GHz (CC1101)").
-  const int maxB = w - 24;
-  const Schrift &ns = (textBreite(bild, SCHRIFT_GROSS, menueName(menueWahl)) <= maxB)
-                        ? SCHRIFT_GROSS : SCHRIFT_MITTEL;
-  const String nm = passtEin(ns, menueName(menueWahl), maxB);
-  const int lw = textBreite(bild, ns, nm.c_str());
-  textLinks(bild, ns, nm.c_str(), (W - lw) / 2, y + h - 12, f.text);
-  if (punkteAn) {                                   // Positionspunkte direkt unter der Kachel,
-    const int sp = min(10, (W - 40) / MENUE_N);     // raus aus der Fusszeile (Kruemel + "Enter oeffnen")
-    const int dx0 = W / 2 - (MENUE_N * sp) / 2 + sp / 2;
-    const int py = y + h + 4;
-    for (int i = 0; i < MENUE_N; i++)
-      bild.fillCircle(dx0 + i * sp, py, 2, i == menueWahl ? f.wahl : f.info);
+  if (info.marke) {                                              // Zahl am Symbol
+    char z[4]; snprintf(z, sizeof z, "%d", min(info.marke, 9));
+    stil::scheibe(sx + 26, y + 9, 8, stil::ROT);
+    textLinks(bild, SCHRIFT_KLEIN, z, sx + 26 - textBreite(bild, SCHRIFT_KLEIN, z) / 2, y + 14, 0xFFFF);
+  }
+  // Blaetterpfeile links/rechts neben der Kachel (Navigation real ueber Tasten).
+  const uint16_t pfeil = stil::farbton(stil::SY + 2);
+  for (int lage = 1; lage >= 0; lage--)                          // erst Schatten, dann Pfeil
+    for (int d = 0; d < 3; d++) {
+      const uint16_t c = lage ? stil::farbton(stil::SCHATTEN) : pfeil;
+      const int my = y + h / 2 + lage, l = 10 + lage + d, r = W - 11 + lage - d;
+      bild.drawLine(l + 6, my - 7, l, my, c); bild.drawLine(l, my, l + 6, my + 7, c);
+      bild.drawLine(r - 6, my - 7, r, my, c); bild.drawLine(r, my, r - 6, my + 7, c);
+    }
+  // Name immer in SCHRIFT_GROSS. Was nicht passt ("Sub-GHz (CC1101)"), laeuft durch.
+  laufText(1, SCHRIFT_GROSS, menueName(menueWahl), x + 7, w - 14, y + h - 8, f.text, true, true);
+  if (punkteAn) {                                   // Positionspunkte direkt unter der Kachel
+    const int sp = min(10, (W - 40) / MENUE_N), x0 = (W - (MENUE_N - 1) * sp) / 2;
+    for (int i = 0; i < MENUE_N; i++) {
+      if (i == menueWahl) stil::flaeche(x0 + i * sp - 4, y + h + 5, 9, 4, 2, stil::SY + 1);
+      else                stil::flaeche(x0 + i * sp - 1, y + h + 5, 4, 4, 2, stil::DIMM);
+    }
   }
 }
 
@@ -867,8 +1069,7 @@ static void menueKacheln() {
     bild.drawRoundRect(x, y, w, th, 7, rand);
     menuIcon(iconFuer(MENUE[idx].ziel), x + 19, y + th / 2, ic, bg, 0.9f);
     const int grund = y + (th + s.gross) / 2;
-    const String nm = passtEin(s, menueName(idx), w - 44);
-    textLinks(bild, s, nm.c_str(), x + 38, grund, fg);
+    laufText(0, s, menueName(idx), x + 38, w - 44, grund, fg, akt);
   }
   if (MENUE_N > sichtbar) {
     const int hoehe = H - KOPF - FUSS;
@@ -890,50 +1091,21 @@ static void kachelListe(int anzahl, int wahl, const char *(*name)(int), String (
   mit.liste(anzahl, wahl, name, wert, status);
   const Farben &f = farbe();
   const Schrift &s = schrift();
-  const int sichtbar = schriftWahl ? 2 : 3;
-  const int x = 6, w = W - 12 - 4;
-  const int zeile = (H - KOPF - FUSS) / sichtbar;
-  const int th = zeile - 3;
-  const int erste = constrain(wahl - sichtbar / 2, 0, max(0, anzahl - sichtbar));
-  for (int i = 0; i < sichtbar && erste + i < anzahl; i++) {
-    const int idx = erste + i;
-    const int y = KOPF + 2 + i * zeile;
-    const bool akt = (idx == wahl);
-    const uint16_t bg = akt ? f.wahl : f.hg;
-    const uint16_t fg = akt ? f.wahlText : f.text;
-    const uint16_t ic = akt ? f.wahlText : f.wahl;
-    const uint16_t rand = akt ? f.info : f.wahl;
-    const int grund = y + (th + s.gross) / 2;
+  const Raster r = raster(anzahl, wahl);
+  for (int i = 0; i < r.sichtbar && r.erste + i < anzahl; i++) {
+    const int idx = r.erste + i, y = r.y(i), grund = y + (r.th + s.gross) / 2;
+    const bool akt = idx == wahl;
     const String v = wert ? wert(idx) : String();
-    const bool hatWert = v.length() > 0;
-    const int statusB = hatWert ? w / 3 : 0;
-    const int labelB = hatWert ? w - statusB - 3 : w;
-    if (akt) bild.fillRoundRect(x, y, labelB, th, 7, bg);
-    bild.drawRoundRect(x, y, labelB, th, 7, rand);
-    const int sym = iconCb ? iconCb(idx) : einIcon;
-    int tx = x + 8;
-    if (sym != IC_NONE) { menuIcon(sym, x + 16, y + th / 2, ic, bg, 0.78f); tx = x + 32; }
-    const String nm = passtEin(s, name(idx), labelB - (tx - x) - 6);
-    textLinks(bild, s, nm.c_str(), tx, grund, fg);
-    if (hatWert) {
-      const int sx = x + labelB + 3;
-      const int st = status ? status(idx) : ((v == "An" || v == "On") ? 1 : (v == "Aus" || v == "Off") ? 0 : -1);
-      const bool an = (st == 1), aus = (st == 0);
-      const uint16_t sbg = an ? f.wahl : f.hg;
-      const uint16_t sfg = an ? f.wahlText : (aus ? f.info : f.text);
-      const uint16_t srand = aus ? f.info : f.wahl;
-      bild.fillRoundRect(sx, y, statusB, th, 7, sbg);
-      bild.drawRoundRect(sx, y, statusB, th, 7, srand);
-      const int vw = textBreite(bild, s, v.c_str());
-      textLinks(bild, s, v.c_str(), sx + (statusB - vw) / 2, grund, sfg);
-    }
+    // Statusfeld so breit wie noetig, damit "Deutsch" ganz hineinpasst.
+    const int statusB = v.length() ? constrain(textBreite(bild, s, v.c_str()) + 10, 62, schriftWahl ? 104 : 90) : 0;
+    const int labelB = v.length() ? r.w - statusB - 4 : r.w;
+    const int tx = zeileAbgesetzt(r.x, y, labelB, r.th, akt, iconCb ? iconCb(idx) : einIcon);
+    laufText(0, s, name(idx), tx, r.x + labelB - tx - 5, grund, akt ? f.wahlText : f.text, akt);
+    if (v.length())
+      statusFeld(v.c_str(), r.x + labelB + 4, y, statusB, r.th,
+                 status ? status(idx) : (v == "An" || v == "On") ? 1 : (v == "Aus" || v == "Off") ? 0 : -1, akt);
   }
-  if (anzahl > sichtbar) {
-    const int hoehe = H - KOPF - FUSS;
-    const int b = max(10, hoehe * sichtbar / anzahl);
-    const int yb = KOPF + (hoehe - b) * erste / (anzahl - sichtbar);
-    bild.fillRect(W - 4, yb, 3, b, f.info);
-  }
+  rollbalken(r, anzahl);
 }
 
 // --- Symbol je Listenzeile (siehe ui/menus_vorschau.html) ------------
@@ -1124,12 +1296,8 @@ static void fernListeStart() {
 static void fernKachel(int k, int x, int y, int w, int h) {
   const Farben &F = farbe();
   const bool belegt = fernIdx[k] >= 0, an = (k == fernBlink);
-  const uint16_t fuell = an ? F.wahl : F.hg;
-  const uint16_t rand  = an ? F.info : belegt ? F.wahl : F.info;
   const uint16_t c     = an ? F.wahlText : belegt ? F.text : F.info;
-  bild.fillRoundRect(x, y, w, h, 5, fuell);
-  bild.drawRoundRect(x, y, w, h, 5, rand);
-  bild.drawRoundRect(x + 1, y + 1, w - 2, h - 2, 4, rand);
+  stil::kachel(x, y, w, h, 6, an ? stil::GEWAEHLT : belegt ? stil::EIN : stil::AUS);
   const int cx = x + w / 2, cy = y + h / 2;
   switch (k) {
     case FK_HOCH:    bild.fillTriangle(cx, cy - 6, cx - 7, cy + 5, cx + 7, cy + 5, c); break;
@@ -1165,7 +1333,7 @@ static void fernSeite() {
   String titel = flip.irPfad.substring(flip.irPfad.lastIndexOf('/') + 1);
   if (titel.endsWith(".ir")) titel.remove(titel.length() - 3);
   rahmen(titel.c_str(), fernLernen ? T("Lernen", "Learn") : "", hilfe);
-  const int y1 = 29, y2 = 59, y3 = 89, hh = 27;
+  const int y1 = 29, y2 = 59, y3 = 89, hh = 26;
   fernKachel(FK_POWER,  4, y1, 70, hh);                  // links
   fernKachel(FK_STUMM,  4, y2, 70, hh);
   fernKachel(FK_QUELLE, 4, y3, 70, hh);
@@ -1182,8 +1350,8 @@ static void fernSeite() {
 static void fernNeuSeite() {
   const Farben &F = farbe();
   rahmen(T("Neue Fernbedienung", "New remote"), "", flip.meldung.length() ? flip.meldung.c_str() : T("Enter anlegen   ESC zurück", "Enter create   ESC back"));
-  textLinks(bild, SCHRIFT_KLEIN, T("Name, z.B. Fernseher oder Beamer:", "Name, e.g. TV or projector:"), 8, 46, F.info);
-  bild.drawRoundRect(6, 56, W - 12, 30, 5, F.wahl);
+  textLinks(bild, SCHRIFT_KLEIN, T("Name, z.B. Fernseher:", "Name, e.g. TV or projector:"), 8, 46, F.info);
+  stil::feld(6, 56, W - 12, 30);
   String t = fernNeuName + ((millis() / 500) % 2 ? "_" : "");
   textLinks(bild, SCHRIFT_MITTEL, passtEin(SCHRIFT_MITTEL, t.c_str(), W - 28).c_str(), 14, 77, F.text);
 }
@@ -1301,7 +1469,7 @@ static void irSeite() {
       break;
     case Infrarot::STOEREN:
       rahmen(T("Störer", "Jammer"), "", ir.stoert ? T("Stört ...   ESC Stop", "Jamming ...   ESC stop") : T("Enter stören   ESC zurück", "Enter jam   ESC back"));
-      textLinks(bild, SCHRIFT_MITTEL, ir.stoert ? T("Sender läuft", "Transmitting") : T("Stört IR-Fernbedienungen", "Jams IR remotes"), 8, 60, ir.stoert ? (uint16_t)0xF800 : f);
+      textLinks(bild, SCHRIFT_MITTEL, ir.stoert ? T("Sender läuft", "Transmitting") : T("Stört IR-Fernbedienungen", "Jams IR remotes"), 8, 60, ir.stoert ? stil::farbton(stil::ROT) : f);
       textLinks(bild, SCHRIFT_KLEIN, T("Nur für eigene Geräte.", "Own devices only."), 8, 92, inf);
       break;
     case Infrarot::BGONE: {
@@ -1312,10 +1480,8 @@ static void irSeite() {
              ir.bgoneLaeuft ? T("Sende ...   ESC Stop", "Sending ...   ESC stop")
              : ir.bgoneFertig() ? T("Fertig   ESC zurück", "Done   ESC back") : T("Enter sendet   ESC zurück", "Enter sends   ESC back"));
       if (ir.bgoneLaeuft) {
-        textLinks(bild, SCHRIFT_MITTEL, T("Sende Power-Codes", "Sending power codes"), 8, 56, (uint16_t)0xF800);
-        const int bw = (W - 16) * ir.bgoneIdx / IR_POWER_N;   // Fortschrittsbalken
-        bild.drawRect(8, 70, W - 16, 10, inf);
-        bild.fillRect(9, 71, bw > 2 ? bw - 2 : 0, 8, farbe().wahl);
+        textLinks(bild, SCHRIFT_MITTEL, T("Sende Power-Codes", "Sending power codes"), 8, 56, stil::farbton(stil::ROT));
+        stil::balken(8, 69, W - 16, 13, ir.bgoneIdx * 1000 / IR_POWER_N);
       } else if (ir.bgoneFertig()) {
         textLinks(bild, SCHRIFT_MITTEL, T("Alle Codes gesendet", "All codes sent"), 8, 60, f);
       } else {
@@ -1335,20 +1501,7 @@ enum Kammer : uint8_t { K_AUS, K_MENUE, K_TAGEBUCH, K_FUNDE, K_SPIEL };
 static Kammer kammer = K_AUS;
 static int kammerWahl = 0, tageOben = 0, fundWahl = 0;
 static const char *kammerMeld = nullptr;
-static uint32_t kammerMeldAb = 0;
-
-// Dunkle Seite im Stil des Geheimraums (Tagebuch, Fundstuecke): dunkelblauer
-// Grund wie sonst, Kopfleiste in Holzbraun mit hellem Strich.
-static const uint16_t PG_TEXT = 0xEF3B;     // hell (236,230,220)
-static void pergament(const char *titel, const char *rechts, const char *fuss) {
-  bild.fillScreen(bild.color565(16, 20, 34));
-  bild.fillRect(0, 0, W, 24, bild.color565(62, 42, 28));
-  bild.drawFastHLine(0, 24, W, bild.color565(150, 106, 60));
-  textLinks(bild, SCHRIFT_MITTEL, titel, 8, 18, bild.color565(244, 226, 196));
-  if (rechts && *rechts) textRechts(bild, SCHRIFT_MITTEL, rechts, W - 8, 18, bild.color565(250, 204, 21));
-  if (fuss && *fuss) textLinks(bild, SCHRIFT_KLEIN, fuss, 8, H - 4, bild.color565(150, 130, 110));
-}
-
+static uint32_t kammerMeldAb = 0, tageAb = 0;   // tageAb: Beginn des Lauftexts im Tagebuch
 
 // --- Gurkenfangen: Krümel faengt fallende Gurken, Steine meiden ---
 struct Fall { int16_t x; float y; uint8_t art; bool an; };   // art: 0 Gurke, 1 Moehre, 2 Stein
@@ -1475,45 +1628,17 @@ static void spielSeite() {
   }
 }
 
+// Tagebuch und Fundstuecke zeichnet der Buddy selbst in vollen Farben.
 static void kammerSeite() {
-  const Farben &F = farbe();
-  switch (kammer) {
-    case K_TAGEBUCH: {
-      const int n = buddy.tagebuch.size();
-      char pos[12]; snprintf(pos, sizeof pos, "%d", n);
-      pergament(T("Tagebuch", "Diary"), pos, T("; . blättern   ESC zurück", "; . scroll   ESC back"));
-      const int zeilen = 4, zh = 22;
-      for (int i = 0; i < zeilen && tageOben + i < n; i++) {
-        const Buddy::Eintrag &e = buddy.tagebuch[n - 1 - (tageOben + i)];   // neueste zuerst
-        const int y = 26 + i * zh + 16;
-        char d[8] = "--.--";
-        if (e.zeit) { time_t t = e.zeit; tm z; localtime_r(&t, &z); snprintf(d, sizeof d, "%02d.%02d.", z.tm_mday, z.tm_mon + 1); }
-        textLinks(bild, SCHRIFT_KLEIN, d, 8, y, bild.color565(176, 140, 96));
-        textLinks(bild, SCHRIFT_MITTEL, passtEin(SCHRIFT_MITTEL, buddy.eintragText(e).c_str(), W - 60).c_str(), 50, y + 1, PG_TEXT);
-        if (i < zeilen - 1) bild.drawFastHLine(8, 26 + (i + 1) * zh, W - 16, bild.color565(44, 50, 68));
-      }
-      break; }
-    case K_FUNDE: {
-      char pos[12]; snprintf(pos, sizeof pos, "%d/%d", buddy.fundAnzahl(), FUND_N);
-      const bool da = buddy.gefunden(fundWahl);
-      const String tipp = String(T("Tipp: ", "Hint: ")) + FUND_TIPP[fundWahl];
-      const bool meld = kammerMeld && millis() - kammerMeldAb < 2500;
-      pergament(T("Fundstücke", "Treasures"), pos, meld ? kammerMeld : !da ? tipp.c_str()
-                : Buddy::essbar(fundWahl) ? T("Enter = Leckerli   ESC zurück", "Enter = treat   ESC back") : T("Pfeile wählen   ESC zurück", "Arrows select   ESC back"));
-      for (int i = 0; i < FUND_N; i++) {
-        const int cx = 23 + (i % 7) * 32, cy = 44 + (i / 7) * 32;
-        bild.fillRoundRect(cx - 14, cy - 14, 28, 28, 4, bild.color565(36, 42, 60));
-        bild.drawRoundRect(cx - 14, cy - 14, 28, 28, 4, bild.color565(70, 78, 100));
-        if (buddy.gefunden(i)) Buddy::fundZeichnen(bild, i, cx, cy);
-        else textLinks(bild, SCHRIFT_MITTEL, "?", cx - 4, cy + 6, bild.color565(110, 118, 140));
-        if (i == fundWahl) { bild.drawRoundRect(cx - 15, cy - 15, 30, 30, 5, bild.color565(250, 204, 21));
-                             bild.drawRoundRect(cx - 16, cy - 16, 32, 32, 6, bild.color565(250, 204, 21)); }
-      }
-      const char *nm = da ? FUND_NAME[fundWahl] : "???";
-      textLinks(bild, SCHRIFT_MITTEL, nm, (W - textBreite(bild, SCHRIFT_MITTEL, nm)) / 2, 109, PG_TEXT);
-      break; }
-    case K_SPIEL: spielSeite(); break;
-    default: break;
+  if (kammer == K_TAGEBUCH) {
+    if (buddy.tagebuchZeichnen(tageOben, tageAb)) titelLaeuft = true;
+  } else if (kammer == K_FUNDE) {
+    const bool da = buddy.gefunden(fundWahl);
+    const String tipp = String(T("Tipp: ", "Hint: ")) + FUND_TIPP[fundWahl];
+    const bool meld = kammerMeld && millis() - kammerMeldAb < 2500;
+    buddy.fundeZeichnen(fundWahl, meld ? kammerMeld : !da ? tipp.c_str()
+                        : Buddy::essbar(fundWahl) ? T("Enter = Leckerli   ESC zurück", "Enter = treat   ESC back")
+                                                  : T("Pfeile wählen   ESC zurück", "Arrows select   ESC back"));
   }
 }
 
@@ -1528,14 +1653,14 @@ static void kammerTippen(const Taste &t) {
       if (enter) {
         if (kammerWahl == 0) { kammer = K_SPIEL; spielStart(); }
         else if (kammerWahl == 1) kammer = K_FUNDE;
-        else { kammer = K_TAGEBUCH; tageOben = 0; }
+        else { kammer = K_TAGEBUCH; tageOben = 0; tageAb = millis(); }
       }
       if (esc) kammer = K_AUS;                           // zurueck in den Trophaeenraum
       break;
     case K_TAGEBUCH: {
       const int n = buddy.tagebuch.size();
-      if (runter && tageOben + 4 < n) tageOben++;
-      if (hoch && tageOben > 0) tageOben--;
+      if (runter && tageOben + 4 < n) { tageOben++; tageAb = millis(); }
+      if (hoch && tageOben > 0) { tageOben--; tageAb = millis(); }
       if (esc || links) kammer = K_MENUE;
       break; }
     case K_FUNDE:
@@ -1659,25 +1784,21 @@ static void schnellSeite() {
   const int n = schnellTexte.size();
   mit.liste(n, schnellWahl, schnellName, nullptr, nullptr);
   const Farben &F = farbe();
-  const int sicht = schriftWahl ? 2 : 3, w = W - 16, zeile = (H - KOPF - FUSS) / sicht, th = zeile - 3;
-  const int erste = constrain(schnellWahl - sicht / 2, 0, max(0, n - sicht));
-  for (int i = 0; i < sicht && erste + i < n; i++) {
-    const bool akt = erste + i == schnellWahl;
-    const int y = KOPF + 2 + i * zeile;
+  const Raster r = raster(n, schnellWahl);
+  const int w = r.w, th = r.th;
+  for (int i = 0; i < r.sichtbar && r.erste + i < n; i++) {
+    const bool akt = r.erste + i == schnellWahl;
+    const int y = r.y(i);
     const uint16_t fg = akt ? F.wahlText : F.text;
-    if (akt) bild.fillRoundRect(6, y, w, th, 7, F.wahl);
-    bild.drawRoundRect(6, y, w, th, 7, akt ? F.info : F.wahl);
-    const String &tx = schnellTexte[erste + i];
+    stil::kachel(r.x, y, w, th, 7, akt ? stil::GEWAEHLT : stil::NORMAL);
+    const String &tx = schnellTexte[r.erste + i];
     const Schrift &gr = schrift(), &kl = schriftWahl ? SCHRIFT_MITTEL : SCHRIFT_KLEIN;
     if (textBreite(bild, gr, tx.c_str()) <= w - 16) { textLinks(bild, gr, tx.c_str(), 14, y + (th + gr.gross) / 2, fg); continue; }
     const std::vector<String> zl = chatUmbruch(tx, kl, w - 14, 2);
     if (zl.size() == 1) textLinks(bild, kl, zl[0].c_str(), 14, y + (th + kl.gross) / 2, fg);
-    else for (int k = 0; k < (int)zl.size(); k++) textLinks(bild, kl, zl[k].c_str(), 14, y + th / 2 - 2 + k * (kl.gross + 4), fg);
+    else for (int k = 0; k < (int)zl.size(); k++) textLinks(bild, kl, zl[k].c_str(), 14, y + th / 2 - 3 + k * (kl.gross + 3), fg);
   }
-  if (n > sicht) {
-    const int hoehe = H - KOPF - FUSS, b = max(10, hoehe * sicht / n);
-    bild.fillRect(W - 4, KOPF + (hoehe - b) * erste / (n - sicht), 3, b, F.info);
-  }
+  rollbalken(r, n);
 }
 // Taste bei offener Auswahl. ziel = Eingabezeile des Chats.
 static void schnellTippen(const Taste &t, String &ziel) {
@@ -1705,11 +1826,10 @@ static void chatZeichnen(const char *titel, const std::vector<String> &verlauf,
                          const std::vector<uint8_t> *status = nullptr) {
   const Farben &F = farbe();
   const uint16_t f = F.text, inf = F.info;
-  const uint16_t TILE = bild.color565(43, 47, 56), GRUEN = bild.color565(76, 196, 90);
   rahmen(titel, "", "");
   if (an) {                                   // gruener Punkt + "AN" hinter dem Titel
     const int dx = 8 + textBreite(bild, SCHRIFT_MITTEL, titel) + 10;
-    bild.fillCircle(dx, 12, 3, GRUEN);
+    stil::scheibe(dx, 12, 3, stil::GRUEN);
     textLinks(bild, SCHRIFT_KLEIN, T("AN", "ON"), dx + 7, 17, F.kopfText);
   }
   const int n = (int)verlauf.size();
@@ -1744,7 +1864,7 @@ static void chatZeichnen(const char *titel, const std::vector<String> &verlauf,
     bw = min(bw, maxB);
     if (eigen) {
       const int bx = 232 - bw;
-      bild.fillRoundRect(bx, oben, bw, bh, 9, F.wahl);
+      stil::kachel(bx, oben, bw, bh, 9, stil::GEWAEHLT);
       for (int li = 0; li < L; li++)
         textLinks(bild, SCHRIFT_MITTEL, zeilen[li].c_str(), bx + 8, oben + 14 + li * lineH, F.wahlText);
       const int mr = bx - 5;                  // Meta links neben der Blase
@@ -1755,11 +1875,11 @@ static void chatZeichnen(const char *titel, const std::vector<String> &verlauf,
       if (st) {
         const int hx = mr - textBreite(bild, SCHRIFT_KLEIN, T("ich", "me")) - 13, hy = oben + 2;
         if (st == 3) {
-          const uint16_t rot = bild.color565(230, 70, 60);
+          const uint16_t rot = stil::farbton(stil::ROT);
           bild.fillRect(hx + 3, hy, 3, 6, rot);
           bild.fillRect(hx + 3, hy + 8, 3, 2, rot);
         } else {
-          const uint16_t hc = st == 2 ? GRUEN : inf;
+          const uint16_t hc = st == 2 ? stil::farbton(stil::GRUEN) : inf;
           for (int d = 0; d < 2; d++) {
             bild.drawLine(hx, hy + 4 + d, hx + 3, hy + 7 + d, hc);
             bild.drawLine(hx + 3, hy + 7 + d, hx + 9, hy + d, hc);
@@ -1767,7 +1887,7 @@ static void chatZeichnen(const char *titel, const std::vector<String> &verlauf,
         }
       }
     } else {
-      bild.fillRoundRect(8, oben, bw, bh, 9, TILE);
+      stil::kachel(8, oben, bw, bh, 9, stil::NORMAL);
       for (int li = 0; li < L; li++)
         textLinks(bild, SCHRIFT_MITTEL, zeilen[li].c_str(), 16, oben + 14 + li * lineH, f);
       const int mx = 8 + bw + 6;              // Meta rechts neben der Blase
@@ -1785,10 +1905,10 @@ static void chatZeichnen(const char *titel, const std::vector<String> &verlauf,
     const int bahn = areaBot - areaTop;
     const int hh = constrain(bahn / n, 10, bahn);
     const int yy = areaTop + (bahn - hh) * (n - 1 - scrollOben) / max(1, n - 1);
-    bild.fillRect(237, areaTop, 2, bahn, TILE);
-    bild.fillRect(237, yy, 2, hh, inf);
+    stil::flaeche(236, areaTop, 3, bahn, 1, stil::FL + 1);
+    stil::flaeche(236, yy, 3, hh, 1, stil::SY + 1);
   }
-  bild.drawRoundRect(6, 110, 198, 21, 9, inf);  // Eingabezeile (gross)
+  stil::feld(6, 110, 198, 21, eingabe.length() > 0);   // Eingabezeile (gross)
   if (eingabe.length() == 0) {
     textLinks(bild, SCHRIFT_KLEIN, T("Fn+T: Schnelltexte", "Fn+T: quick texts"), 12, 124, inf);
   } else {
@@ -1799,7 +1919,7 @@ static void chatZeichnen(const char *titel, const std::vector<String> &verlauf,
     snprintf(cnt, sizeof cnt, "%d/60", (int)eingabe.length());
     textRechts(bild, SCHRIFT_KLEIN, cnt, 200, 125, inf);
   }
-  bild.fillRoundRect(208, 110, 26, 21, 9, F.wahl);
+  stil::kachel(208, 110, 26, 21, 7, stil::GEWAEHLT);
   const uint16_t rc = F.wahlText;               // Return-Symbol (Pfeil mit Haken)
   bild.fillRect(226, 115, 2, 7, rc);
   bild.fillRect(214, 120, 14, 2, rc);
@@ -1810,24 +1930,25 @@ static void chatZeichnen(const char *titel, const std::vector<String> &verlauf,
 // aus ihrem GPS-Ort. Rotierender Sweep-Sektor; Ringmasz passt sich an.
 static void loraRadar() {
   const Farben &F = farbe();
-  const uint16_t TILE = bild.color565(43, 47, 56), KREUZ = bild.color565(28, 33, 48);
+  const uint16_t KREUZ = stil::farbton(stil::FL + 1);
   rahmen("LoRa - Radar", lora.meinFix ? "GPS ok" : T("kein GPS", "no GPS"), T("Tab weiter  Back/ESC", "Tab next  Back/ESC"));
-  const int cx = 120, cy = 78, rmax = 50;
-  bild.drawCircle(cx, cy, rmax, TILE);
-  bild.drawCircle(cx, cy, rmax * 2 / 3, TILE);
-  bild.drawCircle(cx, cy, rmax / 3, TILE);
-  bild.drawFastVLine(cx, cy - rmax, rmax * 2, KREUZ);
-  bild.drawFastHLine(cx - rmax, cy, rmax * 2, KREUZ);
+  const int cx = 120, cy = 73, rmax = 44;
+  for (int k = 3; k >= 1; k--) {                    // nach innen heller, glatte Ringe
+    stil::scheibe(cx, cy, rmax * k / 3, stil::LICHT);
+    stil::scheibe(cx, cy, rmax * k / 3 - 1, stil::FL + 1 + 2 * k);
+  }
+  bild.drawFastVLine(cx, cy - rmax + 1, rmax * 2 - 1, KREUZ);
+  bild.drawFastHLine(cx - rmax + 1, cy, rmax * 2 - 1, KREUZ);
   textLinks(bild, SCHRIFT_KLEIN, "N", cx - 3, cy - rmax + 9, F.info);
   { // dauernd im Uhrzeigersinn drehender Sweep (nachlaufender Sektor + helle Kante)
     const float a0 = fmod(millis() / 14.0f, 360.0f) * PI / 180.0f;
     const float a1 = a0 - 26.0f * PI / 180.0f;
     const int x0 = cx + (int)(sin(a0) * rmax), y0 = cy - (int)(cos(a0) * rmax);
     const int x1 = cx + (int)(sin(a1) * rmax), y1 = cy - (int)(cos(a1) * rmax);
-    bild.fillTriangle(cx, cy, x0, y0, x1, y1, bild.color565(62, 56, 18));
+    bild.fillTriangle(cx, cy, x0, y0, x1, y1, stil::farbton(stil::GLUT));
     bild.drawLine(cx, cy, x0, y0, F.wahl);
   }
-  bild.fillCircle(cx, cy, 3, F.wahl);                                  // das bin ich
+  stil::scheibe(cx, cy, 3, stil::SY + 1);                              // das bin ich
   if (!lora.meinFix) {
     textLinks(bild, SCHRIFT_KLEIN, T("Warte auf", "Waiting for"), 174, 66, F.info);
     textLinks(bild, SCHRIFT_KLEIN, T("GPS-Fix", "GPS fix"), 174, 80, F.info);
@@ -1858,7 +1979,7 @@ static void loraRadar() {
   }
   char lab[24];
   snprintf(lab, sizeof lab, T("Ring = %s", "Ring = %s"), entfernungText((double)step).c_str());
-  textRechts(bild, SCHRIFT_KLEIN, lab, W - 6, H - 5, F.info);
+  fussStatus(lab, F.info);
   if (!gezeigt) textLinks(bild, SCHRIFT_KLEIN, T("Keine mit Ort", "None with position"), 174, 66, F.info);
 }
 
@@ -1922,7 +2043,7 @@ static void loraKanaeleZeichnen() {
     textLinks(bild, SCHRIFT_KLEIN, T("#name  = offener Kanal", "#name  = public channel"), 8, 42, F.info);
     textLinks(bild, SCHRIFT_KLEIN, T("Name   = neue private Gruppe", "Name   = new private group"), 8, 56, F.info);
     textLinks(bild, SCHRIFT_KLEIN, T("Name Schlüssel = beitreten", "Name key = join group"), 8, 70, F.info);
-    bild.drawRoundRect(6, 78, W - 12, 26, 6, F.wahl);
+    stil::feld(6, 78, W - 12, 26);
     String z = loraKanalText + "_";
     while (z.length() > 1 && textBreite(bild, SCHRIFT_MITTEL, z.c_str()) > W - 24) z.remove(0, 1);   // Ende sichtbar
     textLinks(bild, SCHRIFT_MITTEL, z.c_str(), 12, 97, F.text);
@@ -1934,10 +2055,10 @@ static void loraKanaeleZeichnen() {
   const bool eintrag = loraKanalWahl < (int)lora.mcKanaele.size();
   const bool priv = eintrag && LoRaFunk::kanalPrivat(lora.mcKanaele[loraKanalWahl]);
   const char *fuss = !eintrag ? T("Enter anlegen   Back", "Enter create   Back")
-                   : priv ? T("Enter wählen Tab Schlüssel Del", "Enter use  Tab key  Del")
+                   : priv ? T("Enter wählen  Tab Schlüssel  Del", "Enter use  Tab key  Del")
                    : loraKanalWahl > 0 ? T("Enter wählen   Del löschen", "Enter use   Del delete")
                    : T("Enter wählen   Back", "Enter use   Back");
-  textLinks(bild, SCHRIFT_KLEIN, fuss, 8, H - 5, F.info);
+  stil::fusszeile(fuss, F.text, F.info);
 }
 // Ein Satz je Rolle fuer die Fusszeile (was sie bewirkt).
 static const char *rolleErklaerung(int r) {
@@ -1974,7 +2095,7 @@ static String loraDetail = "";                // Name des geoeffneten Nodes ("" 
 static void kompassTakt();                    // Def. bei der GPS-Seite
 static void loraDetailZeichnen() {
   const Farben &F = farbe();
-  const uint16_t f = F.text, inf = F.info, TILE = bild.color565(43, 47, 56);
+  const uint16_t f = F.text, inf = F.info;
   const LoRaFunk::Gefunden *g = lora.geraetFinden(loraDetail);
   if (!g && loraDetail == lora.umbenanntAlt) { loraDetail = lora.umbenanntNeu; g = lora.geraetFinden(loraDetail); }
   if (!g) { loraDetail = ""; return; }
@@ -1987,8 +2108,7 @@ static void loraDetailZeichnen() {
                    : T("Back/ESC zurück", "Back/ESC: back");
   rahmen(g->name.c_str(), kopf, fuss);
   const int cx = 46, cy = 77, r = 34;
-  bild.drawCircle(cx, cy, r, TILE);
-  bild.drawCircle(cx, cy, r - 1, TILE);
+  stil::rund(cx, cy, r);
   const bool ortOk = g->hatOrt && lora.meinFix;
   double d = 0, b = 0;
   if (ortOk) {
@@ -2039,8 +2159,8 @@ static void loraDetailZeichnen() {
   }
   if (g->weg.length()) {                       // MeshCore: ueber welche Repeater er kam
     const String w = passtEin(SCHRIFT_KLEIN, (String(T("über ", "via ")) + g->weg).c_str(), W - 8);
-    textLinks(bild, SCHRIFT_KLEIN, w.c_str(), 4, H - 5 - 12, inf);
-  } else if (ortOk && !kompRef) textLinks(bild, SCHRIFT_KLEIN, T("Laufen = Kompass", "Walk = compass"), 4, H - 5 - 12, inf);
+    textLinks(bild, SCHRIFT_KLEIN, w.c_str(), 4, H - 19, inf);
+  } else if (ortOk && !kompRef) textLinks(bild, SCHRIFT_KLEIN, T("Laufen = Kompass", "Walk = compass"), 4, H - 19, inf);
 }
 
 static void loraSeite() {
@@ -2053,10 +2173,8 @@ static void loraSeite() {
     for (int i = 0; i < 3; i++) {
       const bool sel  = (i == loraProtoWahl);
       const bool verf = LoRaFunk::cfgFuer((LoRaFunk::Proto)i).verfuegbar;
-      const int y = 30 + i * 31, h = 27, x = 6, w = W - 12;
-      if (sel) bild.fillRoundRect(x, y, w, h, 7, F.wahl);
-      bild.drawRoundRect(x, y, w, h, 7, sel ? inf : F.wahl);
-      bild.drawRoundRect(x + 1, y + 1, w - 2, h - 2, 6, sel ? inf : F.wahl);
+      const int y = KOPF + 3 + i * 30, h = 26, x = 6, w = W - 12;
+      stil::kachel(x, y, w, h, 7, sel ? stil::GEWAEHLT : stil::NORMAL);
       textLinks(bild, SCHRIFT_MITTEL, beschr[i], x + 12, y + 18, sel ? F.wahlText : f);
       if (!verf) textRechts(bild, SCHRIFT_KLEIN, T("folgt", "soon"), W - 12, y + 18, sel ? F.wahlText : inf);
     }
@@ -2089,7 +2207,7 @@ static void loraSeite() {
                      : loraMenueWahl == 2 ? T("Chat sendet in diesen Kanal", "Chat sends to this channel")
                      : lora.meldung.length() ? lora.meldung.c_str()
                      : T("Damit andere dich privat finden", "So others can message you");
-    textLinks(bild, SCHRIFT_KLEIN, fuss, 8, H - 5, farbe().info);
+    stil::fusszeile(fuss, farbe().text, farbe().info);
     return;
   }
   // Radar nur im Eigen-Modus (braucht GPS-Peilung). Meshtastic/MeshCore: nur Chat + Geräte.
@@ -2098,7 +2216,6 @@ static void loraSeite() {
   // --- Geraete/Nodes: Balken-Liste (Stil 1), Name links, Signal + dBm rechts ---
   if (lora.ansicht == LoRaFunk::GERAETE && loraDetail.length()) { loraDetailZeichnen(); if (loraDetail.length()) return; }
   if (lora.ansicht == LoRaFunk::GERAETE) {
-    const uint16_t TILE = bild.color565(43, 47, 56);
     char kopf[8];
     snprintf(kopf, sizeof kopf, "%d", (int)lora.geraete.size());
     rahmen(eigen ? T("LoRa - Geräte", "LoRa - Devices") : (lora.proto == LoRaFunk::P_MESHTASTIC ? "Meshtastic - Nodes" : "MeshCore - Nodes"),
@@ -2115,23 +2232,21 @@ static void loraSeite() {
       if (i >= (int)lora.geraete.size()) break;
       const LoRaFunk::Gefunden &g = lora.geraete[i];
       const bool sel = (i == wahl);
-      const int y = 30 + k * 31, h = 27, x = 6, w = W - 12;
-      if (sel) bild.fillRoundRect(x, y, w, h, 7, F.wahl);
-      bild.drawRoundRect(x, y, w, h, 7, sel ? inf : F.wahl);
-      bild.drawRoundRect(x + 1, y + 1, w - 2, h - 2, 6, sel ? inf : F.wahl);
+      const int y = KOPF + 3 + k * 30, h = 26, x = 6, w = W - 12;
+      stil::kachel(x, y, w, h, 7, sel ? stil::GEWAEHLT : stil::NORMAL);
       textLinks(bild, SCHRIFT_MITTEL, g.name.c_str(), x + 10, y + 18, sel ? F.wahlText : f);
       if (g.hatOrt) {                                   // GPS-Pin (Ort bekannt)
         const int px = 150, py = y + 11;
         const uint16_t pc = sel ? F.wahlText : F.wahl;
         bild.fillCircle(px, py, 4, pc);
         bild.fillTriangle(px - 3, py + 1, px + 3, py + 1, px, py + 6, pc);
-        bild.fillCircle(px, py, 1, sel ? F.wahl : F.hg);
+        bild.fillCircle(px, py, 1, stil::farbton(sel ? stil::AN + 3 : stil::FL + 3));
       }
       const int bars = !g.wann ? 0 : g.dbm > -70 ? 4 : g.dbm > -85 ? 3 : g.dbm > -100 ? 2 : 1;
       for (int bI = 0; bI < 4; bI++) {                  // Signalbalken
         const int bh = 4 + bI * 3, bx = 170 + bI * 5, by = y + 20 - bh;
         const uint16_t bc = bI < bars ? (sel ? F.wahlText : F.wahl)
-                                      : (sel ? bild.color565(180, 150, 40) : TILE);
+                                      : stil::farbton(sel ? stil::MADUNKEL : stil::DIMM);
         bild.fillRect(bx, by, 3, bh, bc);
       }
       char dd[10];
@@ -2177,10 +2292,8 @@ static void espnowSeite() {
       if (i >= anz) break;
       const EspNowFunk::Gefunden &g = espnow.geraete[i];
       const bool sel = (i == cur);
-      const int y = 30 + k * 31, h = 27, x = 6, w = W - 12;
-      if (sel) bild.fillRoundRect(x, y, w, h, 7, F.wahl);
-      bild.drawRoundRect(x, y, w, h, 7, sel ? inf : F.wahl);
-      bild.drawRoundRect(x + 1, y + 1, w - 2, h - 2, 6, sel ? inf : F.wahl);
+      const int y = KOPF + 3 + k * 30, h = 26, x = 6, w = W - 12;
+      stil::kachel(x, y, w, h, 7, sel ? stil::GEWAEHLT : stil::NORMAL);
       char zeile[22];                                   // Name (unser) oder MAC-Ende
       const bool ziel = espnow.zielGesetzt && !memcmp(g.mac, espnow.zielMac, 6);
       const char *pfx = ziel ? ">" : "";                // ">" = aktuelles Unicast-Ziel
@@ -2190,7 +2303,7 @@ static void espnowSeite() {
       if (g.unser) {                                    // Punkt = laeuft unsere Firmware
         const uint16_t pc = sel ? F.wahlText : F.wahl;
         bild.fillCircle(150, y + 11, 4, pc);
-        bild.fillCircle(150, y + 11, 1, sel ? F.wahl : F.hg);
+        bild.fillCircle(150, y + 11, 1, stil::farbton(sel ? stil::AN + 3 : stil::FL + 3));
       }
       char dd[10];                                      // Kanal pro Geraet (ohne RSSI, wie Buddy)
       if (g.kanal) snprintf(dd, sizeof dd, T("Kanal %d", "Channel %d"), g.kanal);
@@ -2320,7 +2433,8 @@ static bool neuVTakt() {
 static void systemSeite() {
   if (updZustand) {
     const uint16_t f = farbe().text, inf = farbe().info;
-    rahmen(T("Firmware-Update", "Firmware update"), "v" FW_VERSION, updZustand == 1 ? T("Enter installieren  ESC", "Enter install  ESC") : updZustand == 2 ? T("Nicht ausschalten!", "Do not power off!") : T("ESC zurück", "ESC back"));
+    const bool gurke = updZustand == 2;
+    rahmen(gurke ? "Update" : T("Firmware-Update", "Firmware update"), "v" FW_VERSION, gurke ? "" : updZustand == 1 ? T("Enter installieren  ESC", "Enter install  ESC") : T("ESC zurück", "ESC back"));
     if (updZustand == 1) {
       textLinks(bild, SCHRIFT_KLEIN, T("Datei:", "File:"), 8, 44, inf);
       textUmbruch(SCHRIFT_MITTEL, updDatei, 8, 62, f);
@@ -2329,8 +2443,9 @@ static void systemSeite() {
       textLinks(bild, SCHRIFT_KLEIN, T("Wird vor dem Umschalten geprüft.", "Checked before switching."), 8, 114, inf);
     } else if (updZustand == 2) {
       textLinks(bild, SCHRIFT_MITTEL, T("Installiere ...", "Installing ..."), 8, 56, f);
-      bild.drawRect(8, 72, W - 16, 16, inf);
-      bild.fillRect(10, 74, (W - 20) * updProzent / 100, 12, farbe().wahl);
+      szene::art = szene::GURKE; szene::wert = updProzent * 10;
+      const char *w = T("Nicht ausschalten!", "Do not power off!");
+      textLinks(bild, SCHRIFT_KLEIN, w, (W - textBreite(bild, SCHRIFT_KLEIN, w)) / 2, H - 5, stil::farbton(stil::ROT));
       char t[8]; snprintf(t, sizeof t, "%d%%", updProzent);
       textLinks(bild, SCHRIFT_MITTEL, t, (W - textBreite(bild, SCHRIFT_MITTEL, t)) / 2, 108, f);
     } else {
@@ -2344,25 +2459,25 @@ static void systemSeite() {
   char t[40];
   // Rechts: QR-Code zum YouTube-Kanal. 33 Zeichen -> QR-Version 3 (29 Module),
   // 3 px je Modul = 87 px (~9 mm), 91 px Feld mit weissem Rand. Endet bei y 118,
-  // damit die Umlaut-Punkte der Hilfezeile ("zurück") darunter sichtbar bleiben.
+  // die Tastenkappen der Fusszeile beginnen bei y 119.
   bild.qrcode("youtube.com/@Denoflittletreasures", W - 4 - 91, KOPF + 2, 91, 1, false);
   // Links (bis x ~137): Firmware-Name gross, darunter wofuer, dann Messwerte.
   const Schrift &ns = textBreite(bild, SCHRIFT_GROSS, FW_NAME) <= 128 ? SCHRIFT_GROSS : SCHRIFT_MITTEL;
-  textLinks(bild, ns, FW_NAME, 8, 50, farbe().wahl);
+  textLinks(bild, ns, FW_NAME, 8, 49, farbe().wahl);
   if (neuV.zustand == NeuVersion::NEU) {
-    textLinks(bild, SCHRIFT_KLEIN, (String(T("Neu: v", "New: v")) + neuV.text).c_str(), 8, 70, farbe().wahl);
-    textLinks(bild, SCHRIFT_KLEIN, T("N = mehr dazu", "N = details"), 8, 82, inf);
+    textLinks(bild, SCHRIFT_KLEIN, (String(T("Neu: v", "New: v")) + neuV.text).c_str(), 8, 67, farbe().wahl);
+    textLinks(bild, SCHRIFT_KLEIN, T("N = mehr dazu", "N = details"), 8, 79, inf);
   } else {
-    textLinks(bild, SCHRIFT_KLEIN, T("Firmware für", "Firmware for"), 8, 70, inf);
-    textLinks(bild, SCHRIFT_KLEIN, neuVText.length() ? neuVText.c_str() : "Cardputer ADV", 8, 82, neuVText.length() ? farbe().wahl : inf);
+    textLinks(bild, SCHRIFT_KLEIN, T("Firmware für", "Firmware for"), 8, 67, inf);
+    textLinks(bild, SCHRIFT_KLEIN, neuVText.length() ? neuVText.c_str() : "Cardputer ADV", 8, 79, neuVText.length() ? farbe().wahl : inf);
   }
   // "Läuft" zuerst: seine Umlaut-Punkte brauchen Luft nach oben (sonst kleben sie an der Zeile darueber).
   snprintf(t, sizeof t, T("Läuft: %u:%02u min", "Uptime: %u:%02u min"), (unsigned)(sek / 60), (unsigned)(sek % 60));
-  textLinks(bild, SCHRIFT_KLEIN, t, 8, 96, f);
+  textLinks(bild, SCHRIFT_KLEIN, t, 8, 93, f);
   snprintf(t, sizeof t, T("RAM frei: %u KB", "RAM free: %u KB"), (unsigned)(ESP.getFreeHeap() / 1024));
-  textLinks(bild, SCHRIFT_KLEIN, t, 8, 107, f);
+  textLinks(bild, SCHRIFT_KLEIN, t, 8, 104, f);
   snprintf(t, sizeof t, T("Akku: %d mV", "Battery: %d mV"), akkuMillivolt());
-  textLinks(bild, SCHRIFT_KLEIN, t, 8, 118, f);
+  textLinks(bild, SCHRIFT_KLEIN, t, 8, 115, f);
 }
 
 static String sdKurz(int i) {
@@ -2376,7 +2491,13 @@ static String sdWert(int i) { return sd.liste[i].ordner ? ">" : ""; }
 
 static void sdSeite() {
   rahmen(T("Dateiansicht", "Files"), "", sd.gekuerzt ? T("Nur 60 Einträge   ESC zurück", "Only 60 entries   ESC back") : T("; . wählen  Enter  ESC zurück", "; . select  Enter  ESC back"));
-  if (!sd.da) textLinks(bild, SCHRIFT_MITTEL, T("Keine Karte (FAT32)", "No card (FAT32)"), 12, 74, farbe().text);
+  if (!sd.da) {
+    rahmen(T("Dateiansicht", "Files"), "", T("R neu prüfen   ESC zurück", "R check again   ESC back"));
+    textLinks(bild, SCHRIFT_MITTEL, T("Keine Karte", "No card"), 98, 56, farbe().text);
+    textLinks(bild, SCHRIFT_KLEIN, T("Karte einstecken,", "Insert a card,"), 98, 78, farbe().info);
+    textLinks(bild, SCHRIFT_KLEIN, T("Format FAT32", "format FAT32"), 98, 94, farbe().info);
+    szene::art = szene::OHNE_SD;
+  }
   else if (sd.liste.empty()) textLinks(bild, SCHRIFT_MITTEL, T("Ordner ist leer", "Folder is empty"), 12, 74, farbe().text);
   else liste(sd.liste.size(), sd.wahl, sdName, sdWert, IC_NONE, sdIcon);
 }
@@ -2386,7 +2507,7 @@ static void sdMenueSeite() {
   rahmen(T("SD-Karte", "SD card"), "", T("; . wählen  Enter öffnen  ESC zurück", "; . select  Enter open  ESC back"));
   kachelListe(SDMENU_N, sdMenueWahl, sdMenueName, nullptr, IC_NONE, sdMenuIcon);
   if (web.laeuft)
-    textRechts(bild, SCHRIFT_KLEIN, T("Web an", "Web on"), W - 8, H - 5, 0x5D7F);
+    fussStatus(T("Web an", "Web on"), stil::farbton(stil::BLAU));
 }
 
 // Untermenue WLAN: Netze suchen/verbinden, Netzwerk-Tools, Wardriving.
@@ -2395,9 +2516,9 @@ static void wlanMenueSeite() {
   rahmen(T("WLAN", "Wi-Fi"), "", T("; . wählen  Enter  ESC zurück", "; . select  Enter  ESC back"));
   kachelListe(WLANMENU_N, wlanMenueWahl, wlanMenueName, nullptr, IC_NONE, wlanMenuIcon);
   if (wlan.verbunden())
-    textRechts(bild, SCHRIFT_KLEIN, T("verbunden", "connected"), W - 8, H - 5, 0x07E0);
+    fussStatus(T("verbunden", "connected"), stil::farbton(stil::GRUEN));
   else
-    textRechts(bild, SCHRIFT_KLEIN, T("nicht verbunden", "not connected"), W - 8, H - 5, farbe().info);
+    fussStatus(T("nicht verbunden", "not connected"), farbe().info);
 }
 
 static String wlanAnzeige(int i) {
@@ -2412,6 +2533,39 @@ static String empfang(int dbm) { return String(constrain((dbm + 100) * 2, 0, 100
 static const char *wlanName(int i) { static String s; s = wlanAnzeige(i); return s.c_str(); }
 static String wlanWert(int i) {
   return empfang(wlan.liste[i].dbm);
+}
+
+static void wlanRadar();
+static void btRadar();
+// Netzliste: Schloss und Signalbalken statt der Zahl (die steht in den Details).
+static void netzListe() {
+  const Farben &f = farbe();
+  const Schrift &s = schrift();
+  const int anzahl = wlan.liste.size();
+  mit.liste(anzahl, wlan.wahl, wlanName, wlanWert, nullptr);
+  const Raster r = raster(anzahl, wlan.wahl);
+  for (int i = 0; i < r.sichtbar && r.erste + i < anzahl; i++) {
+    const int nr = r.erste + i, y = r.y(i);
+    const Netz &n = wlan.liste[nr];
+    const bool akt = nr == wlan.wahl;
+    zeileAbgesetzt(r.x, y, r.w, r.th, akt, IC_NONE);
+    const int bx = r.x + r.w - 40, unten = y + (r.th + 17) / 2;
+    const int balken = n.dbm >= -58 ? 4 : n.dbm >= -68 ? 3 : n.dbm >= -78 ? 2 : 1;
+    const uint16_t voll = akt ? f.wahlText : stil::farbton(n.dbm >= -65 ? stil::GRUEN : n.dbm >= -78 ? stil::SY + 1 : stil::ROT);
+    for (int k = 0; k < 4; k++) {
+      const int h = 5 + k * 4;
+      bild.fillRect(bx + k * 8, unten - h, 6, h, k < balken ? voll : stil::farbton(akt ? stil::AR + 5 : stil::DIMM));
+    }
+    if (n.schutz != WIFI_AUTH_OPEN) {
+      const int sx = bx - 19, sy = y + r.th / 2 - 7;
+      const uint16_t c = akt ? f.wahlText : f.info;
+      bild.drawRoundRect(sx + 2, sy, 8, 10, 3, c); bild.drawRoundRect(sx + 3, sy + 1, 6, 9, 2, c);
+      bild.fillRoundRect(sx, sy + 6, 12, 9, 2, c);
+      bild.fillRect(sx + 5, sy + 9, 2, 3, akt ? stil::farbton(stil::AN + 3) : f.hg);
+    }
+    laufText(0, s, n.name.length() ? n.name.c_str() : wlanName(nr), r.x + 10, bx - 24 - r.x - 10, y + (r.th + s.gross) / 2, akt ? f.wahlText : f.text, akt);
+  }
+  rollbalken(r, anzahl);
 }
 
 static void wlanSeite() {
@@ -2441,12 +2595,17 @@ static void wlanSeite() {
     textLinks(bild, SCHRIFT_MITTEL, m.c_str(), 8, 102, f);
     return;
   }
+  if (wlan.laeuft) {
+    rahmen(T("WLAN", "Wi-Fi"), "", T("Suche läuft ...   ESC zurück", "Scanning ...   ESC back"));
+    wlanRadar();
+    return;
+  }
   char pos[8] = "";
   if (!wlan.liste.empty()) snprintf(pos, sizeof pos, "%d/%d", wlan.wahl + 1, (int)wlan.liste.size());
-  rahmen(T("WLAN", "Wi-Fi"), pos, wlan.laeuft ? T("Suche läuft ...", "Scanning ...") : T("R neu suchen  Enter  ESC zurück", "R rescan  Enter  ESC back"));
-  if (!wlan.liste.empty()) liste(wlan.liste.size(), wlan.wahl, wlanName, wlanWert, IC_WLAN);
-  else textLinks(bild, SCHRIFT_MITTEL, wlan.laeuft ? T("Ich suche Netze ...", "Scanning networks ...") : wlan.fehler ? T("Suche fehlgeschlagen", "Scan failed") : T("Keine Netze gefunden", "No networks found"), 12, 62, f);
-  if (wlan.liste.empty() && !wlan.laeuft) textLinks(bild, SCHRIFT_KLEIN, wlan.diagnose.c_str(), 12, 92, f);
+  rahmen(T("WLAN", "Wi-Fi"), pos, T("R neu suchen  Enter  ESC zurück", "R rescan  Enter  ESC back"));
+  if (!wlan.liste.empty()) netzListe();
+  else textLinks(bild, SCHRIFT_MITTEL, wlan.fehler ? T("Suche fehlgeschlagen", "Scan failed") : T("Keine Netze gefunden", "No networks found"), 12, 62, f);
+  if (wlan.liste.empty()) textLinks(bild, SCHRIFT_KLEIN, wlan.diagnose.c_str(), 12, 92, f);
 }
 
 // ---- WLAN-Analyse: Belegung der Kanaele 1-13 und offene/WEP-Netze ----
@@ -2478,8 +2637,10 @@ static int wlanBesterKanal() {
 static void wlanAnaSeite() {
   const Farben &F = farbe();
   if (wlan.laeuft || wlan.liste.empty()) {
-    rahmen(T("WLAN-Analyse", "Wi-Fi analysis"), "", T("R neu suchen  ESC zurück", "R rescan  ESC back"));
-    textLinks(bild, SCHRIFT_MITTEL, wlan.laeuft ? T("Ich suche Netze ...", "Scanning networks ...") : T("Keine Netze gefunden", "No networks found"), 8, 62, F.text);
+    const bool bild3 = wlan.laeuft;
+    rahmen(T("WLAN-Analyse", "Wi-Fi analysis"), "", bild3 ? T("Suche läuft ...   ESC zurück", "Scanning ...   ESC back") : T("R neu suchen  ESC zurück", "R rescan  ESC back"));
+    if (bild3) { wlanRadar(); return; }
+    textLinks(bild, SCHRIFT_MITTEL, T("Keine Netze gefunden", "No networks found"), 8, 62, F.text);
     return;
   }
   if (wlanAnaSicht == 1) {
@@ -2509,8 +2670,7 @@ static void wlanAnaSeite() {
   for (int k = 1; k <= 13; k++) {
     const int x = x0 + (k - 1) * bw;
     const int h = anz[k] * hMax / maxA;
-    const uint16_t c = k == best ? F.wahl : F.info;
-    if (h) bild.fillRect(x + 2, basis - h, bw - 4, h, c);
+    if (h) stil::flaeche(x + 2, basis - h, bw - 4, h, 2, k == best ? stil::SY : stil::RA, 6);
     bild.drawFastHLine(x + 1, basis, bw - 2, F.info);
     char t[4];
     if (anz[k]) {
@@ -2529,9 +2689,10 @@ static void deauthSeite() {
   snprintf(r, sizeof r, wache.huepfen ? T("Kanal %d", "Channel %d") : T("Kanal %d fest", "Channel %d fixed"), wache.kanal);
   rahmen(T("Deauth-Wächter", "Deauth guard"), r, T("ESC beenden", "ESC exit"));
   const bool a = wache.alarm();
-  const uint16_t rot = 0xF800, gruen = 0x07E0;
-  bild.fillRoundRect(8, 32, W - 16, 30, 6, a ? rot : F.hg);
-  bild.drawRoundRect(8, 32, W - 16, 30, 6, a ? rot : gruen);
+  const uint16_t gruen = stil::farbton(stil::GRUEN);
+  stil::kachel(8, 32, W - 16, 28, 7, stil::NORMAL);
+  if (a) stil::flaeche(8, 32, W - 16, 28, 7, stil::ROT);
+  else   stil::scheibe(24, 46, 4, stil::GRUEN);
   const char *st = a ? T("Deauth-Angriff!", "Deauth attack!") : T("Alles ruhig", "All quiet");
   textLinks(bild, SCHRIFT_MITTEL, st, (W - textBreite(bild, SCHRIFT_MITTEL, st)) / 2, 53, a ? (uint16_t)0xFFFF : gruen);
   snprintf(t, sizeof t, T("Letzter Durchlauf: %lu", "Last sweep: %lu"), (unsigned long)wache.rate);
@@ -2569,7 +2730,7 @@ static String btMenuWert(int)        { return ""; }
 
 // Tracker-Finder: Liste der erkannten Personen-Tracker + Jagd-Modus.
 static void trackerSeite() {
-  const uint16_t f = farbe().text, inf = farbe().info, warn = 0xF800, gelb = 0xFD20, gruen = 0x05E0;
+  const uint16_t f = farbe().text, inf = farbe().info, warn = stil::farbton(stil::ROT);
 
   // Jagd: einen Tracker ueber die Signalstaerke aufspueren (naeher = staerker).
   if (bt.jagd) {
@@ -2583,8 +2744,7 @@ static void trackerSeite() {
     }
     const int d = constrain(bt.jagdDbm, -100, -40);       // -100 weit ... -40 ganz nah
     const int proz = (d + 100) * 100 / 60;
-    bild.drawRect(8, 62, W - 16, 22, f);
-    bild.fillRect(10, 64, (W - 20) * proz / 100, 18, proz > 66 ? warn : proz > 33 ? gelb : gruen);
+    stil::balken(8, 62, W - 16, 22, proz * 10, proz > 66 ? stil::ROT : proz > 33 ? stil::WARN : stil::GRUEN, 1);
     char t[16];
     snprintf(t, sizeof t, "%d dBm", bt.jagdDbm);
     textLinks(bild, SCHRIFT_MITTEL, t, 8, 106, f);
@@ -2608,11 +2768,12 @@ static void trackerSeite() {
   int y = 46;
   for (int i = oben; i < (int)bt.tracker.size() && i < oben + 4; i++) {
     const Bluetooth::Tracker &t = bt.tracker[i];
-    if (i == bt.trackerWahl) bild.fillRoundRect(3, y - 15, W - 6, 21, 5, farbe().wahl);
-    textLinks(bild, SCHRIFT_MITTEL, t.art.c_str(), 10, y, t.separiert ? warn : f);
+    if (i == bt.trackerWahl) stil::kachel(3, y - 15, W - 6, 20, 6, stil::GEWAEHLT);
+    const bool akt = i == bt.trackerWahl;
+    textLinks(bild, SCHRIFT_MITTEL, t.art.c_str(), 10, y, t.separiert ? (akt ? (uint16_t)(farbWahl == 1 ? 0xFB2C : 0x9000) : warn) : akt ? farbe().wahlText : f);
     char r[24];
     snprintf(r, sizeof r, T("%d dBm  vor %lus", "%d dBm  %lus ago"), t.dbm, (unsigned long)((millis() - t.wann) / 1000));
-    textRechts(bild, SCHRIFT_KLEIN, r, W - 10, y, inf);
+    textRechts(bild, SCHRIFT_KLEIN, r, W - 10, y, akt ? farbe().wahlText : inf);
     y += 24;
   }
 }
@@ -2665,8 +2826,7 @@ static void btSeite() {
       textLinks(bild, SCHRIFT_KLEIN, T(", /  Titel zurück / vor", ", /  track back / next"), 8, 70, inf);
       textLinks(bild, SCHRIFT_KLEIN, T("; .  lauter / leiser   M stumm", "; .  louder / quieter   M mute"), 8, 88, inf);
     } else {
-      bild.fillRoundRect(8, 34, W - 16, 28, 6, wackelAn ? farbe().wahl : farbe().hg);
-      bild.drawRoundRect(8, 34, W - 16, 28, 6, wackelAn ? farbe().info : farbe().wahl);
+      stil::kachel(8, 33, W - 16, 28, 7, wackelAn ? stil::GEWAEHLT : stil::NORMAL);
       const char *st = wackelAn ? T("Wackelt (An)", "Jiggling (on)") : T("Aus", "Off");
       textLinks(bild, SCHRIFT_MITTEL, st, (W - textBreite(bild, SCHRIFT_MITTEL, st)) / 2, 55,
                 wackelAn ? farbe().wahlText : f);
@@ -2675,7 +2835,7 @@ static void btSeite() {
       textLinks(bild, SCHRIFT_KLEIN, t, 8, 82, inf);
       textLinks(bild, SCHRIFT_KLEIN, T("1 Pixel hin und her alle 30 s.", "1 pixel back and forth every 30 s."), 8, 98, f);
     }
-    if (fernLetzte.length()) textLinks(bild, SCHRIFT_KLEIN, (T("Gesendet: ", "Sent: ") + fernLetzte).c_str(), 8, 112, 0x07E0);
+    if (fernLetzte.length()) textLinks(bild, SCHRIFT_KLEIN, (T("Gesendet: ", "Sent: ") + fernLetzte).c_str(), 8, 112, stil::farbton(stil::GRUEN));
     return;
   }
 
@@ -2724,6 +2884,11 @@ static void btSeite() {
   }
 
   // 3) Geraeteliste
+  if (bt.laeuft && !bt.dauerLog) {
+    rahmen("Bluetooth", "", T("Suche läuft ...   ESC zurück", "Scanning ...   ESC back"));
+    btRadar();
+    return;
+  }
   char pos[12] = "";
   if (bt.dauerLog) {
     snprintf(pos, sizeof pos, "%d", btLogZahl);
@@ -2902,7 +3067,7 @@ static void netzSeite() {
   textLinks(bild, SCHRIFT_GROSS, t, 8, 54, f);
   if (fix) snprintf(t, sizeof t, "GPS ok: %.5f %.5f", gps.daten.location.lat(), gps.daten.location.lng());
   else     snprintf(t, sizeof t, T("Warte auf GPS-Fix ...", "Waiting for GPS fix ..."));
-  textLinks(bild, SCHRIFT_KLEIN, t, 8, 78, fix ? (uint16_t)0x07E0 : (uint16_t)0xFD20);
+  textLinks(bild, SCHRIFT_KLEIN, t, 8, 78, fix ? stil::farbton(stil::GRUEN) : (uint16_t)0xFD20);
   textLinks(bild, SCHRIFT_KLEIN, fix ? T("Netze werden mit Ort gespeichert.", "Networks are saved with position.") : T("Ohne Fix wird nichts gespeichert.", "Without fix nothing is saved."), 8, 94, inf);
   const String d = wigleNetzDatei.length() ? wigleNetzDatei.substring(12) : String(T("(Datei beim ersten Fix)", "(file at first fix)"));
   textLinks(bild, SCHRIFT_KLEIN, d.c_str(), 8, 110, f);
@@ -2981,7 +3146,7 @@ static void gpsKompassZeichnen() {
   const uint16_t f = farbe().text;
   rahmen(T("Bewegungskompass", "Motion compass"), "", T("Back/ESC zurück", "Back/ESC: exit"));
   const int cx = 60, cy = 76, r = 38;
-  bild.drawCircle(cx, cy, r, f);
+  stil::rund(cx, cy, r);
   // Fester Zeiger oben = Blickrichtung des Geraets, ausserhalb des Rings.
   bild.fillTriangle(cx - 5, cy - r - 9, cx + 5, cy - r - 9, cx, cy - r - 2, f);
 
@@ -3011,13 +3176,13 @@ static void gpsKompassZeichnen() {
     const char *b = T(LD[i], LE[i]);
     const int lx = cx + (int)lroundf(sinf(a) * (r - 9)) - textBreite(bild, SCHRIFT_KLEIN, b) / 2;
     const int ly = cy - (int)lroundf(cosf(a) * (r - 9)) + 4;
-    textLinks(bild, SCHRIFT_KLEIN, b, lx, ly, i == 0 ? (uint16_t)0xF800 : f);
+    textLinks(bild, SCHRIFT_KLEIN, b, lx, ly, i == 0 ? stil::farbton(stil::ROT) : f);
   }
   // Rote Nordnadel, endet vor dem N, damit der Buchstabe lesbar bleibt.
   const float an = (-kompHeading) * (float)PI / 180.0f;
   const int ex = cx + (int)lroundf(sinf(an) * 17), ey = cy - (int)lroundf(cosf(an) * 17);
-  bild.drawLine(cx, cy, ex, ey, 0xF800);
-  bild.fillCircle(ex, ey, 3, 0xF800);
+  bild.drawLine(cx, cy, ex, ey, stil::farbton(stil::ROT));
+  bild.fillCircle(ex, ey, 3, stil::farbton(stil::ROT));
 
   // Rechts: Blickrichtung + ob gerade genau (GPS) oder nur ungefaehr (Gyro).
   snprintf(t, sizeof t, "%s %d°", richtung8(kompHeading), (int)lroundf(kompHeading) % 360);
@@ -3025,10 +3190,10 @@ static void gpsKompassZeichnen() {
   if (kompFaehrt()) {
     snprintf(t, sizeof t, "%.0f km/h", gps.daten.speed.kmph());
     textLinks(bild, SCHRIFT_KLEIN, t, 114, 76, f);
-    textLinks(bild, SCHRIFT_KLEIN, T("GPS: genau", "GPS: exact"), 114, 94, 0x07E0);
+    textLinks(bild, SCHRIFT_KLEIN, T("GPS: genau", "GPS: exact"), 114, 94, stil::farbton(stil::GRUEN));
   } else {
     textLinks(bild, SCHRIFT_KLEIN, imu.vorhanden ? T("Gyro: ungefähr", "Gyro: approx")
-                                                 : T("letzte Richtung", "last heading"), 114, 76, 0xFFE0);
+                                                 : T("letzte Richtung", "last heading"), 114, 76, stil::farbton(stil::WARN));
     textLinks(bild, SCHRIFT_KLEIN, T("kurz loslaufen", "walk to fix"), 114, 94, f);
   }
 }
@@ -3047,7 +3212,7 @@ static void waageSeite() {
   const float nx = imu.neigungX() - waageNullX;
   const float ny = imu.neigungY() - waageNullY;
   const int cx = 60, cy = 72, r = 42;
-  bild.drawCircle(cx, cy, r, f);
+  stil::rund(cx, cy, r);
   bild.drawCircle(cx, cy, 10, inf);                 // Mittenring (eben-Ziel)
   bild.drawFastHLine(cx - 5, cy, 11, inf);
   bild.drawFastVLine(cx, cy - 5, 11, inf);
@@ -3058,13 +3223,14 @@ static void waageSeite() {
   if (weit > rand) { px *= rand / weit; py *= rand / weit; }   // rund begrenzen, bleibt im Kreis
   const int bx = cx + (int)lroundf(px), by = cy + (int)lroundf(py);
   const bool eben = fabsf(nx) < 1.0f && fabsf(ny) < 1.0f;
-  bild.fillCircle(bx, by, 7, eben ? (uint16_t)0x07E0 : (uint16_t)0xFFE0);
-  bild.drawCircle(bx, by, 7, f);
+  stil::scheibe(bx + 1, by + 2, 7, stil::SCHATTEN);
+  if (eben) stil::scheibe(bx, by, 7, stil::GRUEN); else stil::scheibe(bx, by, 7, stil::SY, 6);
+  stil::scheibe(bx - 2, by - 3, 1, stil::ANLICHT);
   if (k_grafik_t *g = mit.grafik(KB_WAAGE)) { g->a = lroundf(nx * 10); g->b = lroundf(ny * 10); g->w[0] = eben; }
   char t[16];                                       // auf 0,1 Grad, ohne "-0.0"
   snprintf(t, sizeof t, "%+.1f°", roundf(nx * 10) / 10 + 0.0f); textLinks(bild, SCHRIFT_MITTEL, t, 116, 56, f);
   snprintf(t, sizeof t, "%+.1f°", roundf(ny * 10) / 10 + 0.0f); textLinks(bild, SCHRIFT_MITTEL, t, 116, 82, f);
-  if (eben) textLinks(bild, SCHRIFT_KLEIN, T("eben", "level"), 116, 104, 0x07E0);
+  if (eben) textLinks(bild, SCHRIFT_KLEIN, T("eben", "level"), 116, 104, stil::farbton(stil::GRUEN));
   if (waageNullX != 0 || waageNullY != 0)           // eigene Kalibrierung aktiv
     textRechts(bild, SCHRIFT_KLEIN, T("genullt", "zeroed"), W - 6, 104, inf);
 }
@@ -3079,8 +3245,10 @@ static bool gpsFehltHinweis() {
   const uint16_t f = farbe().text;
   if (gps.wartet()) textLinks(bild, SCHRIFT_MITTEL, T("Suche das GPS ...", "Finding GPS ..."), 8, 60, f);
   else {
-    textLinks(bild, SCHRIFT_MITTEL, T("Kein GPS gefunden", "No GPS found"), 8, 60, f);
-    textLinks(bild, SCHRIFT_MITTEL, T("Cap oder Unit dran?", "Cap or unit on?"), 8, 88, f);
+    textLinks(bild, SCHRIFT_MITTEL, T("Kein GPS", "No GPS"), 94, 56, f);
+    textLinks(bild, SCHRIFT_KLEIN, T("Cap aufstecken", "Attach the cap"), 94, 78, farbe().info);
+    textLinks(bild, SCHRIFT_KLEIN, T("oder Grove-Unit", "or a Grove unit"), 94, 94, farbe().info);
+    szene::art = szene::OHNE_GPS;
   }
   return true;
 }
@@ -3098,14 +3266,14 @@ static void gpsSatZeichnen() {
   if (gps.fixNach) {
     char z[12]; minSek(z, sizeof z, gps.fixNach / 1000);
     snprintf(t, sizeof t, T("Fix nach %s", "Fix after %s"), z);
-    textRechts(bild, SCHRIFT_KLEIN, t, W - 8, H - 5, inf);
+    fussStatus(t, inf);
   }
   if (gpsFehltHinweis()) return;
 
   // Farben je System: auf dem dunklen Himmel immer hell, rechts passend zum Thema.
   static const uint16_t HELL[Gps::SYS_N]   = { 0x07E0, 0x5DFF, 0xFB2C, 0xFFE0, 0xFFFF };
   static const uint16_t DUNKEL[Gps::SYS_N] = { 0x0400, 0x001F, 0xC000, 0x9A60, 0x4208 };
-  const uint16_t *cb = farbe().hg == 0xFFFF ? DUNKEL : HELL;
+  const uint16_t *cb = farbWahl ? DUNKEL : HELL;
 
   // --- Himmel ---
   const int cx = 49, cy = 72, r = 42;
@@ -3120,7 +3288,7 @@ static void gpsSatZeichnen() {
   const int hx[4] = { cx, cx + r - 6, cx, cx - r + 7 }, hy[4] = { cy - r + 11, cy + 4, cy + r - 2, cy + 4 };
   for (int i = 0; i < 4; i++)
     textLinks(bild, SCHRIFT_KLEIN, hr[i], hx[i] - textBreite(bild, SCHRIFT_KLEIN, hr[i]) / 2, hy[i],
-              i == 0 ? (uint16_t)0xF800 : (uint16_t)0xC618);
+              i == 0 ? stil::farbton(stil::ROT) : (uint16_t)0xC618);
 
   // Nach Signal sortieren (starke zuerst), dabei nur aktuelle behalten.
   const Gps::Sat *o[Gps::SAT_MAX];
@@ -3208,10 +3376,9 @@ static void gpsZielZeichnen() {
   const double la = gps.daten.location.lat(), lo = gps.daten.location.lng();
   const double d = entfernungM(la, lo, zielLat[zielWahl], zielLon[zielWahl]);
   const double b = peilungGrad(la, lo, zielLat[zielWahl], zielLon[zielWahl]);
-  const uint16_t TILE = bild.color565(43, 47, 56);
-  bild.drawCircle(cx, cy, r, TILE); bild.drawCircle(cx, cy, r - 1, TILE);
+  stil::rund(cx, cy, r);
   if (d < 15) {                                        // angekommen
-    bild.fillCircle(cx, cy, 14, F.wahl);
+    stil::scheibe(cx, cy, 14, stil::AN, 8);
     textLinks(bild, SCHRIFT_MITTEL, T("Da!", "Here!"), 100, 64, F.wahl);
     textLinks(bild, SCHRIFT_KLEIN, T("Du bist angekommen.", "You have arrived."), 100, 86, F.text);
     return;
@@ -3227,7 +3394,7 @@ static void gpsZielZeichnen() {
   textLinks(bild, SCHRIFT_GROSS, entfernungText(d).c_str(), 100, 62, F.text);
   snprintf(t, sizeof t, "%s %d°", richtung8((float)b), (int)lround(b) % 360);
   textLinks(bild, SCHRIFT_MITTEL, t, 100, 88, F.text);
-  textLinks(bild, SCHRIFT_KLEIN, kompRef ? T("Pfeil = dorthin gehen", "Arrow = walk there")
+  textLinks(bild, SCHRIFT_KLEIN, kompRef ? T("Dem Pfeil folgen", "Follow the arrow")
                                           : T("Laufen = Kompass", "Walk = compass"), 100, 108, F.info);
 }
 
@@ -3236,11 +3403,11 @@ static void gpsMenueSeite() {
   if (gpsTrack) snprintf(pos, sizeof pos, "REC %d", gpsTrackN);
   rahmen("GPS", pos, "Enter  Back/ESC");
   kachelListe(GPSMENU_N, gpsMenueWahl, gpsMenueName, nullptr, IC_NONE, gpsMenuIcon);
-  if (gps.fix()) textRechts(bild, SCHRIFT_KLEIN, T("Standort ok", "Position ok"), W - 8, H - 5, 0x07E0);
+  if (gps.fix()) fussStatus(T("Standort ok", "Position ok"), stil::farbton(stil::GRUEN));
   else if (gps.capDa()) {
     char z[12]; minSek(z, sizeof z, gps.sucheSek());
     snprintf(t, sizeof t, T("sucht %s", "searching %s"), z);
-    textRechts(bild, SCHRIFT_KLEIN, t, W - 8, H - 5, farbe().info);
+    fussStatus(t, farbe().info);
   }
 }
 
@@ -3268,6 +3435,14 @@ static void gpsSeite() {
     textLinks(bild, SCHRIFT_KLEIN, t, 8, 94, f);
     textLinks(bild, SCHRIFT_KLEIN, gut < 4 ? T("Freier Himmel hilft.", "Open sky helps.")
                                            : T("Empfang gut, gleich da ...", "Good signal, almost there ..."), 8, 111, farbe().info);
+    szene::art = szene::HIMMEL;
+    szene::wert = min(gut, 4);
+    snprintf(szene::text, sizeof szene::text, T("%d von 4 Satelliten", "%d of 4 satellites"), min(gut, 4));
+    const int dran = millis() / 4000 % 3;                        // unten abwechselnd Tipp, Zahlen, Tasten
+    if (gpsMeldung.length()) strlcpy(szene::klein, gpsMeldung.c_str(), sizeof szene::klein);
+    else if (dran == 0) strlcpy(szene::klein, gut < 4 ? T("Freier Himmel hilft", "Open sky helps") : T("Gleich da ...", "Almost there ..."), sizeof szene::klein);
+    else if (dran == 1) snprintf(szene::klein, sizeof szene::klein, T("%d von %d senden ein Signal", "%d of %d send a signal"), gps.mitSignal(), gps.sichtbar());
+    else strlcpy(szene::klein, T("A Track   ESC zurück", "A track   ESC back"), sizeof szene::klein);
     return;
   }
   snprintf(t, sizeof t, T("Breite %.5f", "Lat %.5f"), gps.daten.location.lat());
@@ -3364,6 +3539,13 @@ static void uhrSeite() {
     snprintf(t, sizeof t, T("Wecker %02d:%02d", "Alarm %02d:%02d"), weckerH, weckerM);
     textLinks(bild, SCHRIFT_KLEIN, t, (W - textBreite(bild, SCHRIFT_KLEIN, t)) / 2, 117, farbe().info);
   }
+  szene::art = szene::UHR;
+  szene::tageszeit = szene::zeitVon(z.tm_mon, z.tm_hour * 60 + z.tm_min);
+  strftime(szene::gross, sizeof szene::gross, "%H:%M", &z);
+  if (sprache) snprintf(szene::text, sizeof szene::text, "%s %d/%02d", TAGE[z.tm_wday], z.tm_mon + 1, z.tm_mday);
+  else         snprintf(szene::text, sizeof szene::text, "%s %02d.%02d.", TAGE[z.tm_wday], z.tm_mday, z.tm_mon + 1);
+  if (weckerAn) snprintf(szene::klein, sizeof szene::klein, T("Wecker %02d:%02d   ESC zurück", "Alarm %02d:%02d   ESC back"), weckerH, weckerM);
+  else          strlcpy(szene::klein, T("ESC zurück", "ESC back"), sizeof szene::klein);
 }
 
 static void uhrMenueSeite() {
@@ -3387,16 +3569,14 @@ static void weckerSeite() {
     const char *s = feld == 0 ? a : b;
     const int tw = feld == 0 ? wa : wb;
     const bool aktiv = weckerEdit && weckerFeld == feld;
-    if (aktiv) bild.fillRoundRect(x - 4, y - 46, tw + 8, 52, 6, F.wahl);
+    if (aktiv) stil::kachel(x - 4, y - 46, tw + 8, 52, 7, stil::GEWAEHLT);
     textLinks(bild, RIESIG, s, x, y, aktiv ? F.wahlText : F.text);
     x += tw + 4;
     if (feld == 0) { textLinks(bild, RIESIG, ":", x, y - 4, F.text); x += wd + 4; }
   }
   if (!weckerEdit) {                                // Status-Pille An/Aus
     const char *st = weckerAn ? T("An", "On") : T("Aus", "Off");
-    const int sw = textBreite(bild, SCHRIFT_MITTEL, st);
-    bild.fillRoundRect((W - sw - 20) / 2, 94, sw + 20, 20, 5, weckerAn ? F.wahl : F.info);
-    textLinks(bild, SCHRIFT_MITTEL, st, (W - sw) / 2, 109, F.wahlText);
+    statusFeld(st, W / 2 - 34, 92, 68, 22, weckerAn ? 1 : 0);
   }
   (void)t;
 }
@@ -3463,9 +3643,10 @@ static void usbSeite() {
   }
   const bool ok = usbSp.verbunden();
   rahmen(T("USB-Speicher", "USB drive"), "", T("ESC beenden (startet neu)", "ESC exit (restarts)"));
-  menuIcon(IC_SD, 34, 62, F.wahl, F.hg, 1.6f);
-  textLinks(bild, SCHRIFT_MITTEL, ok ? T("Am PC verbunden", "Connected to PC") : T("Warte auf PC ...", "Waiting for PC ..."), 68, 52, ok ? (uint16_t)0x07E0 : F.text);
-  textLinks(bild, SCHRIFT_KLEIN, T("SD-Karte ist jetzt ein Laufwerk.", "SD card is now a drive."), 68, 70, F.info);
+  stil::mulde(8, 36, 50, 48, 10);
+  stil::symbol(IC_SD, 33, 60, true);
+  textLinks(bild, SCHRIFT_MITTEL, ok ? T("Verbunden", "Connected") : T("Warte auf PC ...", "Waiting for PC"), 68, 52, ok ? stil::farbton(stil::GRUEN) : F.text);
+  textLinks(bild, SCHRIFT_KLEIN, T("SD-Karte = Laufwerk", "SD card = drive"), 68, 70, F.info);
   textLinks(bild, SCHRIFT_KLEIN, T("Vor dem Beenden am PC", "Before exiting, choose"), 8, 96, F.text);
   textLinks(bild, SCHRIFT_KLEIN, T("\"Auswerfen\" wählen!", "\"Eject\" on the PC!"), 8, 110, F.text);
 }
@@ -3483,6 +3664,15 @@ static void weckerBild() {
   textLinks(bild, RIESIG, t, (W - textBreite(bild, RIESIG, t)) / 2, 90, vg);
   const char *h = T("S schlummern 5 min   Taste aus", "S snooze 5 min   key off");
   textLinks(bild, SCHRIFT_KLEIN, h, (W - textBreite(bild, SCHRIFT_KLEIN, h)) / 2, 122, vg);
+  szene::art = szene::WECKER;
+  szene::wert = weckerH * 60 + weckerM;
+  szene::wackelt = millis() - weckerPiep < 700;                    // ruettelt mit jedem Piepen
+  // Die Stimmung folgt der Weckzeit: morgens Sonnenaufgang, sonst passend zum Tag.
+  const bool frueh = weckerH >= 4 && weckerH < 11, abends = weckerH >= 17 || weckerH < 4;
+  szene::tageszeit = frueh ? szene::MORGEN : !abends ? szene::TAG : weckerH >= 17 && weckerH < 21 ? szene::ABEND : szene::NACHT;
+  strlcpy(szene::gross, t, sizeof szene::gross);
+  strlcpy(szene::text, frueh ? T("Guten Morgen!", "Good morning!") : titel, sizeof szene::text);
+  strlcpy(szene::klein, T("S 5 min schlummern   Taste aus", "S snooze 5 min   key off"), sizeof szene::klein);
 }
 
 static void weckerSpeichern() {
@@ -3500,7 +3690,8 @@ static void weckerTakt(bool &neu) {
   if (weckerKlingelt) {
     if (millis() - weckerPiep >= 1200) { weckerPiep = millis(); ton.spielen(TON_PIEP); }
     if (millis() - weckerSeit > 5UL * 60 * 1000) weckerAus();   // nach 5 min von selbst still
-    neu = true;                                                  // Blinken
+    static uint32_t bildAb = 0;
+    if (millis() - bildAb >= 90) { bildAb = millis(); neu = true; }  // Ruetteln bzw. Blinken
     return;
   }
   bool los = false;
@@ -3717,10 +3908,7 @@ static void nfcInhaltSeite() {
     const Schrift &s = e.kopf ? SCHRIFT_KLEIN : schrift();
     textLinks(bild, s, e.text.c_str(), 8, KOPF + i * zeile + (zeile + s.gross) / 2, e.kopf ? farbe().info : farbe().text);
   }
-  if (n > sicht) {
-    const int hoehe = H - KOPF - FUSS, b = max(10, hoehe * sicht / n);
-    bild.fillRect(W - 4, KOPF + (hoehe - b) * nfcInhaltAb / (n - sicht), 3, b, farbe().info);
-  }
+  stil::rollbalken(KOPF + 4, H - KOPF - FUSS - 7, nfcInhaltAb, sicht, n);
 }
 
 // Netzname und Passwort fuer einen WLAN-Aufkleber.
@@ -3767,10 +3955,7 @@ static void nfcInfoSeite() {
     const Schrift &s = textBreite(bild, SCHRIFT_MITTEL, e.wert.c_str()) <= W - 18 ? SCHRIFT_MITTEL : SCHRIFT_KLEIN;
     textLinks(bild, s, e.wert.c_str(), 8, y + 35, farbe().text);
   }
-  if (n > NFC_INFO_ZEILEN) {
-    const int hoehe = H - KOPF - FUSS, b = max(10, hoehe * NFC_INFO_ZEILEN / n);
-    bild.fillRect(W - 4, KOPF + (hoehe - b) * min(nfcInfoAb, n - NFC_INFO_ZEILEN) / (n - NFC_INFO_ZEILEN), 3, b, farbe().info);
-  }
+  stil::rollbalken(KOPF + 4, H - KOPF - FUSS - 7, nfcInfoAb, NFC_INFO_ZEILEN, n);
 }
 
 // NFC-B / NFC-F / NFC-V: erkannte Karte (nur lesen).
@@ -4158,7 +4343,7 @@ static String passend(const Schrift &s, const String &text, int breite) {
 static void zweitMusik();
 static void mp3Seite() {
   const Farben &f = farbe();
-  const uint16_t PAN   = 0x0000;                 // schwarze Panels
+  const uint16_t PAN   = stil::farbton(stil::SCHWARZ);                 // schwarze Panels
   const uint16_t GRUEN = 0x07E0, GELB = 0xFFE0, ORANGE = 0xFD20;
   const uint16_t WEISS = 0xFFFF;
   const uint16_t GRAU  = bild.color565(150, 150, 190);
@@ -4307,7 +4492,7 @@ static void webSeite() {
   for (int i = 0; i < WEB_AKTION_N; i++) {
     const int y = KOPF + 2 + i * zh;
     const bool gewaehlt = (i == webWahl);
-    if (gewaehlt) bild.fillRoundRect(3, y, W - 12, zh - 1, 4, f.wahl);
+    if (gewaehlt) stil::kachel(3, y, W - 6, zh - 1, 5, stil::GEWAEHLT);
     textLinks(bild, SCHRIFT_KLEIN, webAktion(i), 10, y + zh - 4, gewaehlt ? f.wahlText : f.text);
   }
 
@@ -4315,12 +4500,12 @@ static void webSeite() {
   const int sy = KOPF + 2 + WEB_AKTION_N * zh + 4;
   if (web.laeuft) {
     const char *art = web.modus == WebDatei::HOTSPOT ? "Hotspot" : T("Netzwerk", "Network");
-    textLinks(bild, SCHRIFT_KLEIN, (String(art) + T(" aktiv:", " active:")).c_str(), 8, sy + 10, 0x07E0);
-    textLinks(bild, SCHRIFT_MITTEL, web.meldung.c_str(), 8, sy + 28, f.text);
+    textLinks(bild, SCHRIFT_KLEIN, (String(art) + T(" aktiv:", " active:")).c_str(), 8, sy + 10, stil::farbton(stil::GRUEN));
+    textLinks(bild, SCHRIFT_MITTEL, web.meldung.c_str(), 8, sy + 26, f.text);
     if (web.modus == WebDatei::HOTSPOT)
-      textLinks(bild, SCHRIFT_KLEIN, (String("WLAN ") + web.apName + "  Pw " + web.apPass).c_str(), 8, sy + 44, f.info);
+      textLinks(bild, SCHRIFT_KLEIN, (String("WLAN ") + web.apName + "  Pw " + web.apPass).c_str(), 8, sy + 40, f.info);
     textLinks(bild, SCHRIFT_KLEIN, (String("Login: ") + web.webBenutzer + " / " + web.apPass).c_str(),
-              8, web.modus == WebDatei::HOTSPOT ? sy + 56 : sy + 44, f.info);
+              8, web.modus == WebDatei::HOTSPOT ? sy + 52 : sy + 42, f.info);
   } else {
     textLinks(bild, SCHRIFT_KLEIN, T("Aus. Startet nur, wenn du es einschaltest.", "Off. Only starts when you turn it on."), 8, sy + 10, f.info);
     textLinks(bild, SCHRIFT_KLEIN, T("Netzwerk: erst im WLAN-Menü verbinden.", "Network: connect in Wi-Fi menu first."), 8, sy + 24, f.info);
@@ -4397,7 +4582,7 @@ static void morseZeichnen() {
     return;
   }
   // Statuszeile: Ton-Anzeige, Tempo (WpM), erkannte Tonhoehe (zum Tunen), Empfindlichkeit.
-  bild.fillCircle(14, KOPF + 12, 5, morse.ton ? f.wahl : f.info);   // Ton-LED
+  stil::leuchte(14, KOPF + 11, morse.ton);   // Ton-LED
   char z[48];
   snprintf(z, sizeof z, "%d WpM", morse.wpm());
   textLinks(bild, SCHRIFT_KLEIN, z, 26, KOPF + 15, f.text);
@@ -4424,7 +4609,7 @@ static void dtmfZeichnen() {
     return;
   }
   // Aktuelle Taste gross links, erkannte Folge rechts/darunter (Auto-Scroll).
-  bild.fillCircle(14, KOPF + 12, 5, dtmf.aktuell ? f.wahl : f.info);   // Ton-LED
+  stil::leuchte(14, KOPF + 11, dtmf.aktuell);   // Ton-LED
   if (dtmf.aktuell) {
     char c[2] = { dtmf.aktuell, 0 };
     textLinks(bild, SCHRIFT_KLEIN, T("erkannt:", "detected:"), 26, KOPF + 15, f.text);
@@ -4462,9 +4647,7 @@ static void freqZeichnen() {
   textRechts(bild, SCHRIFT_KLEIN, z, W - 6, KOPF + 13, f.info);
   // Staerkebalken mit Schwellenmarke (Skala 0..25).
   const int bx = 8, by = H - FUSS - 14, bw = W - 16, bh = 10;
-  bild.drawRect(bx, by, bw, bh, f.info);
-  const int fw = constrain((int)(freqStaerke / 25.0f * bw), 0, bw);
-  bild.fillRect(bx + 1, by + 1, max(0, fw - 2), bh - 2, freqErkannt ? f.wahl : f.info);
+  stil::balken(bx, by - 1, bw, bh + 2, (int)(freqStaerke * 40), freqErkannt ? stil::SY : stil::RA);
   if (k_grafik_t *g = mit.grafik(KB_PEGEL)) { g->w[0] = constrain((int)(freqStaerke * 4), 0, 100); g->w[1] = constrain((int)(freqSchwelle * 4), 0, 100); }
   const int sx = bx + constrain((int)(freqSchwelle / 25.0f * bw), 0, bw);
   bild.drawFastVLine(sx, by - 3, bh + 6, f.text);     // Schwelle
@@ -4489,9 +4672,7 @@ static void geraeuscheZeichnen() {
   textLinks(bild, SCHRIFT_GROSS, txt, (W - w) / 2, KOPF + 42, lampeAn ? f.wahl : f.info);
   // Pegelbalken mit Schwellenmarke (Skala 0..1): aktueller Peak vs Ausloeseschwelle.
   const int bx = 8, by = H - FUSS - 14, bw = W - 16, bh = 10;
-  bild.drawRect(bx, by, bw, bh, f.info);
-  const int fw = constrain((int)(audioLab.peak * bw), 0, bw);
-  bild.fillRect(bx + 1, by + 1, max(0, fw - 2), bh - 2, f.info);
+  stil::balken(bx, by - 1, bw, bh + 2, (int)(audioLab.peak * 1000), stil::RA);
   const int sx = bx + constrain((int)(geraeusch.schwelle() * bw), 0, bw);
   if (k_grafik_t *g = mit.grafik(KB_PEGEL)) { g->w[0] = constrain((int)(audioLab.peak * 100), 0, 100); g->w[1] = constrain((int)(geraeusch.schwelle() * 100), 0, 100); }
   bild.drawFastVLine(sx, by - 3, bh + 6, f.text);     // Schwelle
@@ -4554,7 +4735,7 @@ static void recStop() {
 
 static void recZeichnen() {
   const Farben &f = farbe();
-  const uint16_t rot = 0xF800;
+  const uint16_t rot = stil::farbton(stil::ROT);
   rahmen(T("WAV-Recorder", "WAV recorder"), recAktiv ? "REC" : "", T("Enter Start/Stopp  ESC", "Enter start/stop  ESC"));
   if (!audioLab.aktiv) {
     textLinks(bild, SCHRIFT_MITTEL, T("Mikrofon startet ...", "Microphone starting ..."), 8, KOPF + 36, f.info);
@@ -4565,7 +4746,7 @@ static void recZeichnen() {
     char z[16]; snprintf(z, sizeof z, "%02u:%02u", (unsigned)(sek / 60), (unsigned)(sek % 60));
     const int w = textBreite(bild, SCHRIFT_GROSS, z);
     textLinks(bild, SCHRIFT_GROSS, z, (W - w) / 2, KOPF + 40, f.text);
-    if ((millis() / 500) & 1) bild.fillCircle(16, KOPF + 20, 5, rot);   // blinkender REC-Punkt
+    if ((millis() / 500) & 1) stil::scheibe(16, KOPF + 11, 5, stil::ROT);   // blinkender REC-Punkt
     textLinks(bild, SCHRIFT_KLEIN, T("Aufnahme laeuft", "Recording"), 28, KOPF + 15, rot);
     if (recName.length())
       textLinks(bild, SCHRIFT_KLEIN, recName.substring(recName.lastIndexOf('/') + 1).c_str(), 8, H - FUSS - 2, f.info);
@@ -4576,9 +4757,7 @@ static void recZeichnen() {
       textLinks(bild, SCHRIFT_KLEIN, recInfo.c_str(), 8, H - FUSS - 2, f.info);
     // Pegelbalken als Aussteuerungsanzeige.
     const int bx = 8, by = KOPF + 48, bw = W - 16, bh = 8;
-    bild.drawRect(bx, by, bw, bh, f.info);
-    const int fw = constrain((int)(audioLab.peak * bw), 0, bw);
-    bild.fillRect(bx + 1, by + 1, max(0, fw - 2), bh - 2, f.wahl);
+    stil::balken(bx, by - 1, bw, bh + 2, (int)(audioLab.peak * 1000), stil::SY);
   }
 }
 
@@ -4601,20 +4780,21 @@ static void audioLabSeite() {
 }
 
 // Sprechblase ueber dem stehenden Boten-Kruemel (weiss, dunkler Rand, wie im Menue).
-static void boteBlase() {
+static void boteBlase(M5Canvas &c, int y0) {
   const char *t = boteText ? boteText : T("Neue Nachricht!", "New message!");
-  const int bw = textBreite(bild, SCHRIFT_MITTEL, t) + 16, bh = 22;
+  const int bw = textBreite(c, SCHRIFT_MITTEL, t) + 16, bh = 22;
   const int mitte = gagX + buddy.laufBreite() / 2;
   int bx = constrain(mitte - bw / 2, 4, W - bw - 4);
   int by = H - buddy.laufHoehe() - bh - 6;
   if (by < KOPF + 2) by = KOPF + 2;
-  const uint16_t rand = bild.color565(43, 47, 56);
-  bild.fillTriangle(mitte - 6, by + bh - 1, mitte + 6, by + bh - 1, mitte, by + bh + 6, 0xFFFF);
-  bild.drawLine(mitte - 6, by + bh, mitte, by + bh + 6, rand);
-  bild.drawLine(mitte + 6, by + bh, mitte, by + bh + 6, rand);
-  bild.fillRoundRect(bx, by, bw, bh, 5, 0xFFFF);
-  bild.drawRoundRect(bx, by, bw, bh, 5, rand);
-  textLinks(bild, SCHRIFT_MITTEL, t, bx + 8, by + 16, farbe().wahlText);
+  by -= y0;
+  const uint16_t rand = c.color565(43, 47, 56);
+  c.fillTriangle(mitte - 6, by + bh - 1, mitte + 6, by + bh - 1, mitte, by + bh + 6, 0xFFFF);
+  c.drawLine(mitte - 6, by + bh, mitte, by + bh + 6, rand);
+  c.drawLine(mitte + 6, by + bh, mitte, by + bh + 6, rand);
+  c.fillRoundRect(bx, by, bw, bh, 5, 0xFFFF);
+  c.drawRoundRect(bx, by, bw, bh, 5, rand);
+  textLinks(c, SCHRIFT_MITTEL, t, bx + 8, by + 16, 0x1906);
 }
 
 // --- Zweitbildschirm --------------------------------------------------
@@ -4637,18 +4817,17 @@ static void zweitAus() { zweit.ausschalten(); mit.aufraeumen(); speicher.putBool
 // Zwei Kaesten rechts unten: An | Aus, der gueltige ist gefuellt. Links daneben Akku und RAM.
 static void zweitSchalter() {
   const Farben &F = farbe();
-  const int bw = 54, bh = 27, y = H - FUSS - bh - 1, x0 = W - 6 - 2 * bw - 4;
+  const int bw = 54, bh = 26, y = H - FUSS - bh - 2, x0 = W - 6 - 2 * bw - 4;
   for (int i = 0; i < 2; i++) {
     const int x = x0 + i * (bw + 4);
     const bool gilt = zweit.an == (i == 0);
     const char *t = i == 0 ? T("An", "On") : T("Aus", "Off");
-    if (gilt) bild.fillRoundRect(x, y, bw, bh, 7, i == 0 ? F.wahl : F.info);
-    bild.drawRoundRect(x, y, bw, bh, 7, F.info);
-    textLinks(bild, SCHRIFT_MITTEL, t, x + (bw - textBreite(bild, SCHRIFT_MITTEL, t)) / 2, y + 20, !gilt ? F.info : i == 0 ? F.wahlText : F.hg);
+    stil::kachel(x, y, bw, bh, 7, !gilt ? stil::AUS : i == 0 ? stil::GEWAEHLT : stil::NORMAL);
+    textLinks(bild, SCHRIFT_MITTEL, t, x + (bw - textBreite(bild, SCHRIFT_MITTEL, t)) / 2, y + 19, !gilt ? F.info : i == 0 ? F.wahlText : F.text);
   }
   char t[32];
   snprintf(t, sizeof t, T("Akku %d%%", "Battery %d%%"), max(akku, 0));
-  textLinks(bild, SCHRIFT_KLEIN, t, 8, y + 11, akku >= 0 && akku <= 15 ? (uint16_t)0xF800 : F.text);
+  textLinks(bild, SCHRIFT_KLEIN, t, 8, y + 11, akku >= 0 && akku <= 15 ? stil::farbton(stil::ROT) : F.text);
   snprintf(t, sizeof t, "RAM %u KB", (unsigned)(ESP.getFreeHeap() / 1000));
   textLinks(bild, SCHRIFT_KLEIN, t, 8, y + 25, F.info);
 }
@@ -4879,19 +5058,117 @@ static bool gagErlaubt() {
   }
 }
 
+// "Name: Text" -> "von Name"
+static String vonWem(const std::vector<String> &v) {
+  if (v.empty()) return "";
+  const int p = v.back().indexOf(": ");
+  return p > 0 ? T("von ", "from ") + v.back().substring(0, p) : String("");
+}
+// Neuigkeiten fuer die grosse Menuekachel. Nur Werte, die ohnehin da sind; leer = Kachel wie immer.
+static MenueInfo menueInfo(Seite s) {
+  const uint16_t gut = stil::farbton(stil::GRUEN), wichtig = stil::farbton(stil::SY + 1), rot = stil::farbton(stil::ROT);
+  MenueInfo i;
+  char t[32];
+  switch (s) {
+    case S_WLANMENU:
+      if (wlan.verbunden())      { i.z1 = T("verbunden", "connected"); i.z2 = WiFi.SSID(); i.farbe = gut; }
+      else if (wlan.verbindet)   { i.z1 = T("verbinde ...", "connecting ..."); i.farbe = wichtig; }
+      break;
+    case S_LORA: case S_ESPMENU: {
+      const int n = s == S_LORA ? loraNeu : espNeu;
+      if (!n) break;
+      if (n == 1) i.z1 = T("1 neuer Text", "1 new text");
+      else { snprintf(t, sizeof t, T("%d neue Texte", "%d new texts"), n); i.z1 = t; }
+      i.z2 = vonWem(s == S_LORA ? lora.verlauf : espnow.verlauf); i.farbe = wichtig; i.marke = n;
+      break;
+    }
+    case S_UHRMENU: {
+      tm z;
+      if (schlummerBis) { i.z1 = T("schlummert", "snoozing"); i.farbe = wichtig; break; }
+      if (!weckerAn) break;
+      snprintf(t, sizeof t, T("Wecker %02d:%02d", "Alarm %02d:%02d"), weckerH, weckerM);
+      i.z1 = t; i.farbe = wichtig;
+      if (!uhrzeit(z)) break;
+      int min = (weckerH * 60 + weckerM - z.tm_hour * 60 - z.tm_min + 1440) % 1440;
+      if (!min) min = 1440;
+      if (min >= 60) snprintf(t, sizeof t, "in %d h %d min", min / 60, min % 60);
+      else           snprintf(t, sizeof t, "in %d min", min);
+      i.z2 = t;
+      break;
+    }
+    case S_SDMENU:
+      if (web.laeuft)  { i.z1 = T("Web-Daten an", "Web data on"); i.farbe = gut; }
+      else if (!sd.da) { i.z1 = T("keine Karte", "no card"); i.z2 = T("bitte einlegen", "please insert"); i.farbe = rot; }
+      break;
+    case S_MP3:
+      if (mp3.belegt) { i.z1 = mp3.pause ? T("Pause", "paused") : T("spielt", "playing"); i.z2 = mp3.titel; i.farbe = gut; }
+      break;
+    case S_BUDDY:
+      if (buddy.sattWert() < 30) { i.z1 = T("hat Hunger", "is hungry"); i.z2 = T("bitte füttern", "please feed"); i.farbe = wichtig; }
+      break;
+    case S_EINST:
+      if (neuV.zustand == NeuVersion::NEU) { i.z1 = T("Neues Update", "New update"); i.z2 = String("Version ") + neuV.text; i.farbe = wichtig; }
+      break;
+    default: break;
+  }
+  return i;
+}
+// Suchscheibe mit den Funden, rechts Zahl und Namen.
+static void radarText(int anzahl, const char *was, const String *namen, int n) {
+  char t[24];
+  snprintf(t, sizeof t, "%d %s", anzahl, was);
+  textLinks(bild, SCHRIFT_MITTEL, t, 106, 50, farbe().text);
+  for (int i = 0; i < n && i < 3; i++)
+    textLinks(bild, SCHRIFT_KLEIN, passtEin(SCHRIFT_KLEIN, namen[i].c_str(), W - 112).c_str(), 106, 70 + i * 16, farbe().info);
+  szene::art = szene::RADAR;
+}
+static void wlanRadar() {
+  const std::vector<Netz> &g = wlan.gefunden();
+  String namen[3];
+  int n = 0;
+  szene::trefferN = 0; szene::blau = false;
+  for (int i = (int)g.size() - 1; i >= 0; i--) {                 // neueste zuerst
+    if (n < 3 && g[i].name.length()) namen[n++] = g[i].name;
+    if (szene::trefferN < 24) szene::treffer[szene::trefferN++] = { WlanSuche::kennung(g[i].bssid), (int8_t)g[i].dbm };
+  }
+  radarText(g.size(), T("gefunden", "found"), namen, n);
+}
+static void btRadar() {
+  const int zahl = bt.suche.zahl, da = min(zahl, 24);
+  String namen[3];
+  int n = 0;
+  szene::trefferN = 0; szene::blau = true;
+  for (int i = da - 1; i >= 0; i--) {
+    if (n < 3 && bt.suche.fund[i].name[0]) namen[n++] = bt.suche.fund[i].name;
+    szene::treffer[szene::trefferN++] = { bt.suche.fund[i].kennung, bt.suche.fund[i].dbm };
+  }
+  radarText(zahl, zahl == 1 ? T("Gerät", "device") : T("Geräte", "devices"), namen, n);
+}
+// Liegt ueber der fertigen Seite: Szene und die Sprechblase des Boten.
+static void ueberSeite(M5Canvas &c, int y0) {
+  szene::malen(c, y0);
+  if (gagLaeuft && boteStufe == 3) boteBlase(c, y0);
+}
+
 static void zeichnen() {
   char pos[12];
   tm zeit;
   const bool geheim = zweitGeheim();
+  auswahlDunkel(false);
+  istFlach = false;
   if (zweit.an) mit.beginn(zweit, &bild, KOPF, H, farbe().wahlText, zweit.verbunden() && !geheim && zweitAnsicht() == KS_LISTE);
   if (zweit.an && geheim) mit.geheim(zweit, "KrümelOS", T("Diese Seite zeigt nur der Cardputer.", "Only the Cardputer shows this page."));
-  if (weckerKlingelt) { weckerBild(); mit.ende(); bild.pushSprite(0, 0); return; }
-  if (neuVBild) { neuVSeite(); mit.ende(); bild.pushSprite(0, 0); return; }
+  stil::normal();
+  titelLaeuft = false;                         // setzen rahmen() und laufText() bei Bedarf neu
+  szene::art = szene::KEINE;                   // setzt die Seite, wenn sie ein Bild hat
+  if (weckerKlingelt) { weckerBild(); mit.ende(); if (szene::art) buddy.seiteZeigen(display); else stil::ausgeben(display); return; }
+  if (neuVBild) { neuVSeite(); mit.ende(); stil::ausgeben(display); return; }
   switch (seite) {
     case S_MENUE:
       if (uhrzeit(zeit)) strftime(pos, sizeof pos, "%H:%M", &zeit);
       else snprintf(pos, sizeof pos, "%d/%d", menueWahl + 1, MENUE_N);
-      rahmen(T("Menü", "Menu"), pos, tastaturOk ? "" : T("Tastatur nicht gefunden!", "Keyboard not found!"));
+      if (menuStil == 0 || farbWahl) riesenFarben();   // das Hellgrau fehlt in der normalen Tabelle
+      rahmen(T("Menü", "Menu"), pos, tastaturOk ? "" : T("Tastatur nicht gefunden!", "Keyboard not found!"), true);
       if (menuStil == 0)      menueRiesen();
       else if (menuStil == 1) menueKacheln();
       else                    liste(MENUE_N, menueWahl, menueName, nullptr, IC_NONE, menueListIcon);
@@ -4901,9 +5178,9 @@ static void zeichnen() {
         kruemelMini(wandX, H - 13, wandDir > 0, wandStep);   // laeuft unten entlang
       }
       if (mp3.belegt)                                        // Musik laeuft im Hintergrund
-        textLinks(bild, SCHRIFT_KLEIN, mp3.pause ? T("|| Musik", "|| Music") : T("> Musik", "> Music"), 8, H - 5, 0x07E0);
+        textLinks(bild, SCHRIFT_KLEIN, mp3.pause ? T("|| Musik", "|| Music") : T("> Musik", "> Music"), 8, H - 5, farbWahl ? stil::farbton(stil::GRUEN) : (uint16_t)0x07E0);
       if (web.laeuft)                                         // Web-GUI aktiv
-        textLinks(bild, SCHRIFT_KLEIN, "Web", mp3.belegt ? 70 : 8, H - 5, 0x5D7F);
+        textLinks(bild, SCHRIFT_KLEIN, "Web", mp3.belegt ? 70 : 8, H - 5, farbWahl ? stil::farbton(stil::BLAU) : (uint16_t)0x5D7F);
       break;
     case S_EINST:
       if (nameEdit) {                                  // LoRa-Name tippen
@@ -4953,10 +5230,14 @@ static void zeichnen() {
     case S_WEB:    webSeite();     break;
     case S_BUDDY:
       if (kammer == K_MENUE) { buddy.kammerZeichnen(kammerWahl); return; }   // der Raum selbst
-      if (kammer != K_AUS) { kammerSeite(); break; }
-      if (buddyRaum && raumFragen) buddy.fragenZeichnen(farbe().hg, farbe().text, farbe().info, raumWahl);
-      else if (buddyRaum)          buddy.raumZeichnen(farbe().hg, farbe().text, farbe().info, raumWahl);
-      else                         buddy.zeichnen(farbe().hg, farbe().text, farbe().info);
+      if (kammer == K_SPIEL) { spielSeite(); break; }
+      if (kammer != K_AUS) { kammerSeite(); return; }
+      {
+        const Farben &R = FARBEN[0];   // Kruemels Raeume sind immer dunkel
+        if (buddyRaum && raumFragen) buddy.fragenZeichnen(R.hg, R.text, R.info, raumWahl);
+        else if (buddyRaum)          buddy.raumZeichnen(R.hg, R.text, R.info, raumWahl);
+        else                         buddy.zeichnen(R.hg, R.text, R.info);
+      }
       return;
     case S_LEER:
       rahmen(menueName(menueWahl), "", T("ESC zurück", "ESC back"));
@@ -4967,14 +5248,14 @@ static void zeichnen() {
   // Hauptmenue-Modus: Kruemel direkt ins fertige Menue-Bild zeichnen (flackerfrei,
   // da alles in EINEM Canvas), mit kleiner Sprechblase. Sonst Leerlauf-Gag bzw. normal.
   if (seite == S_MENUE && menuKruemel) {
-    const Farben &F = farbe();
-    buddy.menuEinblenden(bild, display, buddy.spruchText(), 0xFFFF, F.wahlText);  // weisse Blase, dunkle Schrift
+    buddy.menuEinblenden(bild, display, buddy.spruchText(), 0xFFFF, 0x1906);  // weisse Blase, dunkle Schrift
   } else if (gagLaeuft && gagErlaubt()) {
-    if (boteStufe == 3) boteBlase();
     buddy.laufEinblenden(bild, display, gagX, gagFrame);
   }
+  else if (szene::art != szene::KEINE)
+    buddy.seiteZeigen(display);
   else
-    bild.pushSprite(0, 0);
+    stil::ausgeben(display);
 }
 
 // --- Bedienung --------------------------------------------------------
@@ -5606,6 +5887,7 @@ static void tasteVerarbeiten(const Taste &t) {
     }
   } else if (seite == S_SD) {
     const int anzahl = sd.liste.size();
+    if (z == 'r' && !sd.da && !mp3.belegt) { sd.oeffnen(); return; }
     if (hoch && anzahl)   sd.wahl = (sd.wahl + anzahl - 1) % anzahl;
     if (runter && anzahl) sd.wahl = (sd.wahl + 1) % anzahl;
     if ((enter || rechts) && anzahl) {
@@ -6252,6 +6534,18 @@ static uint8_t tippAusfuehren(const k_tipp_t &t) {
   return KTE_OK;
 }
 
+// Startbild: Kruemel vor seinem Haeuschen, unten melden sich die Teile fertig.
+static bool startTeil[4] = {};
+static void startZeigen(int ab) {
+  const char *const NAMEN[4] = { T("Tasten", "Keys"), "SD", T("Ton", "Sound"), T("WLAN", "Wi-Fi") };
+  buddy.streifenweise(display, ab, [&](M5Canvas &c, int y0) {
+    szene::startHimmel(c, y0, FW_NAME, "Version " FW_VERSION);
+    Buddy::sitzend(c, 2, 30, y0);
+    szene::startLeiste(c, y0, NAMEN, startTeil, 4);
+  });
+}
+static void startFertig(int teil, bool ok) { startTeil[teil] = ok; startZeigen(Buddy::LETZTER_STREIFEN); }
+
 void setup() {
   Serial.begin(115200);
   // NVS leer (Flash komplett geloescht / andere Firmware dazwischen)? Dann die
@@ -6282,13 +6576,21 @@ void setup() {
     display.drawString(T("Zu wenig RAM", "Not enough RAM"), 8, 8);
     while (true) delay(1000);
   }
+  stil::beginnen(bild);
 
   if (!buddy.beginnen(display, speicher)) Serial.println("[ADV] Buddy: zu wenig RAM");
+  buddy.ueber = ueberSeite;
+  const uint32_t startAb = millis();
+  startZeigen(0);
   tastaturOk = tastatur.beginnen();
+  startFertig(0, tastaturOk);
   Serial.printf("[ADV] IMU BMI270: %s\n", imu.beginnen() ? "ok" : "nicht gefunden");
   ton.beginnen();
   sdSchlossErzeugen();               // SD-Zugriff zwischen MP3-Task und Hauptablauf absichern
   mp3.starten();                     // Hintergrund-Audio-Task (Core 0)
+  if (!usbSp.an && !sd.da) sd.oeffnen();
+  startFertig(1, sd.da);
+  startFertig(2, true);
   buddy.piepst = [] { if (seite == S_BUDDY && kruemelTon) ton.spielen(TON_PIEP); };
   zweit.chatHolen = zweitChatzeile;
   funkFreigeben = [](bool wlanAus) { if (zweit.kabel) return; zweit.pauseMelden(wlanAus ? KW_BLUETOOTH : KW_FUNK); zweit.stoppen(wlanAus); if (wlanAus) mit.aufraeumen(); };
@@ -6300,13 +6602,15 @@ void setup() {
                 (int)display.getBoard(), W, H, (int)tastaturOk, (unsigned)ESP.getFreeHeap());
   akku = akkuProzent();
   lora.meinAkku = akku;                 // fuer die Meshtastic-Akkumeldung
-  zeichnen();                  // Menue sofort anzeigen ...
-  wlan.autoVerbindenStart();   // ... WLAN-Suche laeuft im Hintergrund (nicht blockierend)
+  wlan.autoVerbindenStart();   // WLAN-Suche laeuft im Hintergrund (nicht blockierend)
+  startFertig(3, true);
+  const uint32_t gezeigt = millis() - startAb;
+  if (gezeigt < 1500) delay(1500 - gezeigt);   // das Startbild kurz stehen lassen
+  zeichnen();
   // Beim Start NICHT auf die SD schreiben: Aenderungen liegen im Flash (NVS), die
   // Sicherung erfolgt beim Verlassen der Einstellungen bzw. alle 30 Min bei Aenderung.
   // Hier nur die Karte oeffnen und den vorhandenen Stand als Vergleichsbasis merken.
   if (!usbSp.an) {
-    if (!sd.da) sd.oeffnen();
     sdNimm();
     einstSicherung::grundstand(sd.da);
     sdGib();
@@ -6451,6 +6755,11 @@ void loop() {
       neu = true;
     }
   }
+
+  // Suchscheibe dreht sich, solange gesucht wird.
+  static uint32_t suchAb = 0;
+  if (((wlan.laeuft && (seite == S_WLAN || seite == S_WLANANA)) || (seite == S_BT && btScreen == BT_SCAN && bt.laeuft && !bt.dauerLog))
+      && millis() - suchAb >= 60) { suchAb = millis(); neu = true; }
 
   // Die System-Seite zaehlt mit:
   static uint32_t letzte = 0;
@@ -6615,6 +6924,7 @@ void loop() {
   if (lora.takt()) {
     buddy.ereignis(5, "Nachricht!"); buddy.imBereich(B_LORA, 4);
     neueNachricht();
+    loraNeu++;
     loraChatOben = 0;                 // neue Nachricht -> zurueck nach unten
     neu = true;
   }
@@ -6629,10 +6939,13 @@ void loop() {
   }
   if (lora.zugestellt)    { buddy.ereignis(4, T("Zugestellt!", "Delivered!")); buddy.imBereich(B_LORA, 3); buddy.finden(2); lora.zugestellt = 0; }
   if (lora.weitergefunkt) { buddy.ereignis(2, T("Weitergefunkt!", "Relayed!"));  buddy.imBereich(B_LORA, 1); buddy.finden(3); lora.weitergefunkt = 0; }
+  if (seite == S_LORA && lora.an && lora.ansicht == LoRaFunk::CHAT && (lora.proto == LoRaFunk::P_EIGEN || !loraMenue)) loraNeu = 0;   // gelesen
+  if (seite == S_ESPNOW && espnow.an && espnow.ansicht == EspNowFunk::CHAT) espNeu = 0;
   if (seite == S_ESPNOW && espnow.an) {
     if (espnow.takt()) {              // neue Chat-Nachricht
       buddy.ereignis(5, "Nachricht!"); buddy.imBereich(B_ESPNOW, 4);
       neueNachricht();
+      espNeu++;
       espnowChatOben = 0;
       neu = true;
     }

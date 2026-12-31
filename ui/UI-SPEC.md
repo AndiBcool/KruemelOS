@@ -93,6 +93,11 @@ Drei Ansichten (Code `lora.h`: `CHAT`, `GERAETE`, `RADAR`) — nur das Zeichnen 
 - **Radar:** eigene Position = Mitte (`wahl`), konzentrische Ringe (`COL_TILE`, Beschriftung z. B. „Ring = 100 m"), Geräte als Punkte nach Richtung/Entfernung aus GPS; Geräte ohne Ort erscheinen hier nicht. Optional dünner Sweep-Sektor.
 
 ## Krümel-Hintergründe (buddy.h) · `ui/buddy_vorschau.html`
+
+**Stand 31.12.2026 (gilt vor den älteren Einzelmaßen unten):** Maßgeblich ist der Code in `src/buddy.h`, Bilder davon liegen in `docs/bilder/`.
+- Alle Räume, Tagebuch und Fundstücke werden in vollen Farben in Streifen gezeichnet: `verlauf()`, `licht()`, `tafel()`, `fuss()` in `buddy.h`.
+- Truhe, Pult, Teller und die 14 Fundstücke sind Bilder aus `src/fund_bilder.h`, erzeugt von `werkzeuge/fundstuecke.py` (dunkler Umriss wie Krümel).
+- Gewählte Station im Geheimraum: goldener Umriss, Schein und Pfeil statt Kasten. Krümel selbst bleibt unverändert.
 Flächig gezeichnet (fillRect/Linien/Ellipsen), **dunkel** → weißer/grauer Text bleibt lesbar. Alles absolute y, im Streifen-Renderer wie gehabt mit `- y0`. Farben als `c.color565(r,g,b)`.
 
 **Buddy-Fenster (`zeichnen`)** — Hintergrund VOR dem vorhandenen Overlay zeichnen; rechte Stats (x≥170), EXP-Leiste (x26–120, y26–33) und unteres Krümel-Laufband frei lassen:
@@ -113,3 +118,29 @@ Flächig gezeichnet (fillRect/Linien/Ellipsen), **dunkel** → weißer/grauer Te
 ## M5GFX-Hinweise
 - Füllen `fillRoundRect`, Rand 2 px per zweitem `drawRoundRect(x+1,y+1,w-2,h-2,r-1,...)` (macht Stil 0 bereits so).
 - Immer in den `bild`-Canvas/Sprite zeichnen und per `pushSprite` ausgeben (flackerfrei).
+
+## Großes Hauptmenü und Lauftext (Stand 31.12.2026)
+- **Nur** das Hauptmenü im großen Stil ist abgesetzt: Kachel 192×77 px bei (24, 31) mit Verlauf, 2 px goldenem Rand und Schatten,
+  Zeichen 44 px aus `src/symbole.h` (erzeugt von `werkzeuge/symbole.py`) in dunklem Feld, Name fett in `SCHRIFT_GROSS`.
+  Zeichnen über `src/stil.h` (eigene Farbtabelle, kein zusätzlicher Bildspeicher).
+- Die kleinen Menü-Stile „Kacheln“ und „Liste“ im Hauptmenü bleiben flach. Untermenüs sind abgesetzt (`zeileAbgesetzt()`),
+  behalten aber die Zeichen aus `menuIcon()` und ihre Schriftgröße.
+- **Schrift wird nie kleiner, damit ein Text passt.** In der gewählten Zeile läuft er durch (`laufText()`), sonst Kürzung mit „..“.
+- Krümel bleibt unverändert.
+- **Alle übrigen Seiten** nutzen den abgesetzten Kopf aus `rahmen()`, dunkelblauen Grund, Tastenkappen in der Fußzeile
+  und dunkle Schrift auf Gelb.
+
+## Szenen: Bilder über der Seite (Stand 31.12.2026)
+- Startbild, Suchscheibe (WLAN/Bluetooth), GPS-Himmel, „Keine Karte“/„Kein GPS“, Uhr nach Tageszeit, Gurke beim Update und
+  Weckerbild liegen in `src/szenen.h`, die Zeichnungen in `src/szenen_bilder.h` (erzeugt von `werkzeuge/szenenbilder.py`).
+- Die Seite zeichnet wie immer Kopf, Texte und Fußzeile und setzt `szene::art`; das Bild kommt beim Ausgeben in 16 Bit dazu.
+- Große Menükachel: Gibt es etwas zu melden (`menueInfo()`), rückt das Zeichen nach links, rechts stehen zwei Zeilen in
+  `SCHRIFT_KLEIN`, neue Texte bekommen eine rote Zahl. Sonst bleibt die Kachel unverändert.
+- Netzliste: Schloss und vier Signalbalken (grün/gelb/rot), der genaue Wert steht in den Details.
+- Die Bilder gelten in beiden Farbschemen.
+
+## Farbschemen (Stand 31.12.2026)
+- Es gibt nur noch **Dunkel** und **Hell**. Gelb ist entfallen; ein gespeichertes Gelb wird beim Start zu Dunkel.
+- Hell = Hellgrau mit Stahlblau: Grund `0xCE9B`, Text `0x0000`, Info `0x4208`, Kopf und Auswahl `0x19EB`, Schrift darauf `0xFFFF`.
+  Kacheln sind heller als der Grund, der gewählte Punkt und „An“ sind stahlblau. Verläufe stehen in `TOENE` in `src/stil.h`.
+- Krümels Räume sind in beiden Schemen dunkel und bekommen immer die Farben von „Dunkel“.

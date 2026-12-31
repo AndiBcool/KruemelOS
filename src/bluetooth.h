@@ -69,8 +69,29 @@ public:
                                                 NimBLEDevice::startAdvertising(); }
 };
 
+// Funde des laufenden Suchlaufs fuer die Anzeige. onResult() kommt aus dem Bluetooth-Task,
+// darum feste Plaetze: erst fuellen, dann zahl erhoehen.
+class BtSuchCb : public NimBLEAdvertisedDeviceCallbacks {
+public:
+  struct Fund { uint32_t kennung; int8_t dbm; char name[24]; };
+  Fund fund[24];
+  volatile int zahl = 0;             // alle Funde, gemerkt werden die ersten 24
+  void onResult(NimBLEAdvertisedDevice *d) override {
+    const int n = zahl;
+    if (n < 24) {
+      const std::string a = d->getAddress().toString();
+      uint32_t h = 2166136261u;
+      for (char c : a) h = (h ^ (uint8_t)c) * 16777619u;
+      fund[n].kennung = h; fund[n].dbm = (int8_t)d->getRSSI();
+      strlcpy(fund[n].name, d->haveName() ? d->getName().c_str() : "", sizeof fund[n].name);
+    }
+    zahl = n + 1;
+  }
+};
+
 class Bluetooth {
 public:
+  BtSuchCb suche;
   std::vector<BtGeraet> liste;
   int wahl = 0;
   bool laeuft = false, details = false;
@@ -111,6 +132,8 @@ public:
     if (!sicherInit()) { fehler = T("Zu wenig RAM, WLAN trennen", "Not enough RAM, disconnect Wi-Fi"); return; }
     NimBLEScan *s = NimBLEDevice::getScan();
     s->clearResults();
+    suche.zahl = 0;
+    s->setAdvertisedDeviceCallbacks(&suche);
     s->setActiveScan(true);
     s->setInterval(100);
     s->setWindow(60);
