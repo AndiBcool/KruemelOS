@@ -10,10 +10,11 @@
 #pragma once
 #include "buddy.h"
 #include "szenen_bilder.h"
+#include "mini_kruemel.h"
 
 namespace szene {
 
-enum Art : uint8_t { KEINE, RADAR, OHNE_SD, OHNE_GPS, HIMMEL, UHR, GURKE, WECKER };
+enum Art : uint8_t { KEINE, RADAR, OHNE_SD, OHNE_GPS, HIMMEL, UHR, GURKE, WECKER, PLAYER };
 enum Tageszeit : uint8_t { MORGEN, TAG, ABEND, NACHT };
 
 inline Art art = KEINE;
@@ -200,6 +201,69 @@ inline void wecker(M5Canvas &c, int y0) {
   K::fuss(c, y0, klein, 0x080D1A, 0xC3CDE0);
 }
 
+// Kleiner Kruemel: laeuft unten durchs Hauptmenue und huepft im Musikplayer.
+inline int miniX = -1, miniSchritt = 0;          // miniX < 0: nicht da (auch wenn der grosse Kruemel kommt)
+inline bool miniRechts = true;
+inline void mini(M5Canvas &c, int x, int y, int schritt, bool rechts) {
+  if (y >= c.height() || y + 17 <= 0) return;
+  for (int j = 0; j < 17; j++)
+    for (int i = 0; i < 24; i++) {
+      const uint8_t v = MINI_BILD[schritt & 3][j][i / 2];
+      const int f = i & 1 ? v & 15 : v >> 4;
+      if (f) c.drawPixel(rechts ? x + i : x + 23 - i, y + j, MINI_FARBEN[f]);
+    }
+}
+
+// Musikplayer: Equalizer (nur Schmuck, misst die Musik nicht), darauf huepft der kleine Kruemel.
+constexpr int EQ_N = 13, EQ_X = 133, EQ_UNTEN = 114, EQ_HOCH = 24;
+struct Player {
+  uint8_t  wert[EQ_N] = {}, spitze[EQ_N] = {};   // 0..8
+  bool     spielt = false, hell = false;
+  int      x = 40, schritt = 0;                  // Kruemel: Abstand vom linken Balken
+  float    oben = 4;                             // geglaettete Hoehe unter seinen Pfoten
+  bool     rechts = true;
+};
+inline Player player;
+inline void playerTakt(bool spielt, bool hell) {
+  Player &p = player;
+  p.spielt = spielt; p.hell = hell;
+  static uint32_t ab = 0;
+  if (!spielt || millis() - ab < 70) return;     // Tasten zeichnen auch zwischendurch neu
+  ab = millis();
+  for (int i = 0; i < EQ_N; i++) {
+    p.wert[i] = constrain((p.wert[i] + random(1, 9) + 1) / 2, 1, 8);
+    p.spitze[i] = p.wert[i] >= p.spitze[i] ? p.wert[i] : p.spitze[i] - (p.schritt & 1);
+  }
+  p.schritt++;
+  const int k = p.schritt / 8 % 10, s = p.schritt % 8;    // fuenf Huepfer hin, fuenf zurueck
+  p.rechts = k < 5;
+  p.x = (p.rechts ? k * 16 + s * 2 : 80 - (k - 5) * 16 - s * 2);
+  int h = 0;
+  for (int i = p.x / 8; i <= min(EQ_N - 1, (p.x + 20) / 8); i++) h = max(h, (int)p.wert[i]);
+  p.oben += (h * EQ_HOCH / 8 - p.oben) * 0.45f;
+}
+inline void note(M5Canvas &c, int x, int y, uint16_t f) {
+  c.fillCircle(x, y + 7, 2, f); c.fillRect(x + 2, y, 1, 7, f); c.drawLine(x + 3, y, x + 5, y + 3, f);
+}
+inline void equalizer(M5Canvas &c, int y0) {
+  if (y0 + c.height() < 60) return;
+  const Player &p = player;
+  const uint32_t o = p.hell ? 0x7FA6D0 : 0xFFE58C, u = p.hell ? 0x21405F : 0xE39F0A;
+  for (int i = 0; i < EQ_N; i++) {
+    const int x = EQ_X + i * 8, l = p.spielt ? max(3, p.wert[i] * EQ_HOCH / 8) : 3;
+    for (int k = 0; k < l; k += 4) c.fillRect(x, EQ_UNTEN - k - 3 - y0, 6, 3, hx(stil::zwischen(u, o, k, EQ_HOCH + 1)));
+    if (p.spielt) c.drawFastHLine(x, EQ_UNTEN - min(EQ_HOCH, p.spitze[i] * EQ_HOCH / 8 / 4 * 4 + 4) - 2 - y0, 6, hx(p.hell ? 0x1A3450 : 0xFFF6D0));
+  }
+  const int s = p.schritt % 8, sprung = p.spielt ? (s < 4 ? s : 8 - s) * 3 / 2 : 0;
+  const int x = EQ_X + p.x, y = EQ_UNTEN - (p.spielt ? max(4, (int)lroundf(p.oben) + 2) : 4) - 17 - sprung;
+  mini(c, x, y - y0, p.spielt ? p.schritt / 2 : 1, p.rechts);
+  if (!p.spielt) return;
+  const uint16_t f = hx(p.hell ? 0x47688C : 0xFFD95A);
+  const int w = p.schritt / 3 & 1;
+  if (x + 33 < 238) note(c, x + 28, y + w * 2 - y0, f);
+  if (x - 11 > EQ_X) note(c, x - 9, y + 5 - w * 2 - y0, f);
+}
+
 // Wird fuer jeden Streifen der Seite aufgerufen.
 inline void malen(M5Canvas &c, int y0) {
   switch (art) {
@@ -219,7 +283,9 @@ inline void malen(M5Canvas &c, int y0) {
     case UHR:    uhr(c, y0); break;
     case GURKE:  gurke(c, y0, 20, 62); break;
     case WECKER: wecker(c, y0); break;
+    case PLAYER: equalizer(c, y0); break;
   }
+  if (miniX >= 0) mini(c, miniX, 118 - y0, miniSchritt, miniRechts);
 }
 
 // Startbild. teile: je Bauteil 0 = noch nicht, 1 = bereit. Danach reicht der unterste Streifen.

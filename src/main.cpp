@@ -41,7 +41,7 @@
 #include "neuversion.h"
 #include <Update.h>
 #define FW_NAME    "KrümelOS"       // Name der Firmware (Systemseite, GPX/WiGLE-Kennung als KruemelOS)
-#define FW_VERSION "1.3"            // bei jedem veroeffentlichten Stand erhoehen (spaeter: GitHub-Abgleich)
+#define FW_VERSION "1.4"            // bei jedem veroeffentlichten Stand erhoehen (spaeter: GitHub-Abgleich)
 static void einstellungenAufSd();
 #include "dtmf.h"
 #include "geraeusch.h"
@@ -86,7 +86,7 @@ static int helligkeit = 80;          // 20..100 %
 static int schriftWahl = 0;          // 0 = Gross, 1 = Riesig
 static int farbWahl = 0;
 static bool kruemelTon = true;       // Buddy-Toene getrennt vom Haupt-Ton schaltbar
-static int  menuStil = 0;            // Hauptmenue-Aussehen: 0 = Einzeln, 1 = Kacheln, 2 = Liste
+static int  menuStil = 0;            // Hauptmenue-Aussehen: 0 = Einzeln, 2 = Liste (1 = Kacheln gab es bis v1.3)
 static int  akkuStil = 0;            // Kopfzeile: 0 = Prozent (Standard), 1 = Batterie-Symbol
 static int  punkteAn = 1;            // Positionspunkte im Hauptmenue: 1 = An (Standard), 0 = Aus
 int sprache = 0;                     // 0 = Deutsch (Standard), 1 = English; Deklaration in sprache.h
@@ -198,7 +198,7 @@ static const Eintrag MENUE[] = {
   { "Einstellungen", S_EINST },
 };
 static const int MENUE_N = sizeof(MENUE) / sizeof(MENUE[0]);
-// System sitzt jetzt in den Einstellungen; "Menü-Stil" waehlt Kacheln <-> Liste.
+// System sitzt jetzt in den Einstellungen; "Menü-Stil" waehlt Einzeln <-> Liste.
 // EINST[] dient nur noch als feste Reihenfolge/Laenge; die Beschriftung liefert
 // einstName() zweisprachig. Die Texte hier sind daher nur Platzhalter.
 static const char *EINST[] = { "Licht", "Schrift", "Farben", "Menü-Stil", "Ton", "Krümeltöne", "Akku", "Punkte", "System", "LoRa-Name", "Sprache", "Updates" };
@@ -414,7 +414,7 @@ static void einstellungenLaden() {
   farbWahl    = speicher.getInt("farbe", 0) == 1;   // 2 war "Gelb" (bis v1.3): jetzt Dunkel
   ton.staerke = constrain(speicher.getInt("ton", 1), 0, 2);
   kruemelTon  = speicher.getInt("kton", 1) != 0;
-  menuStil    = constrain(speicher.getInt("mstil", 0), 0, 2);
+  menuStil    = speicher.getInt("mstil", 0) ? 2 : 0;
   akkuStil    = constrain(speicher.getInt("akku", 0), 0, 1);
   neuVAn      = speicher.getInt("vinfo", 1) != 0;
   punkteAn    = constrain(speicher.getInt("punkte", 1), 0, 1);
@@ -511,12 +511,10 @@ static void rahmenFlach(const char *titel, const char *rechts, const char *hilfe
   textLinks(bild, SCHRIFT_KLEIN, hilfe, 8, H - 5, f.info);
 }
 static void fussStatus(const char *t, uint16_t f) { stil::fussStatus(t, f, farbe().text, farbe().info, farbe().hg); }
-// flach = true: Hauptmenue (die kleinen Menue-Stile bleiben ganz flach). Sonst abgesetzt.
-static bool   istFlach = false;
+// flach = true: nur das Hauptmenue mit der grossen Kachel. Sonst abgesetzt.
 static void rahmen(const char *titel, const char *rechts, const char *hilfe, bool flach = false) {
   mit.titel(titel);
   if (zweit.an && zweitAnsicht() != KS_LISTE) zweit.hinweis(titel, hilfe);
-  istFlach = flach;
   if (flach) { rahmenFlach(titel, rechts, hilfe); return; }
   auswahlDunkel(true);
   mit.wahlFarbe(farbe().wahlText);
@@ -684,54 +682,12 @@ static void listeAbgesetzt(int anzahl, int wahl, const char *(*name)(int), Strin
   rollbalken(r, anzahl);
 }
 
-// Scroll-Liste im Balken-Stil (vereinheitlicht mit dem Hauptmenue):
-// umrandete Kacheln, Symbol links (optional), Text rechts, Wert rechtsbuendig.
-// Gewaehlt = gelbe Fuellung / grauer Rand / graue Schrift+Symbol.
+// Scroll-Liste: Symbol links (optional), Text, Wert rechtsbuendig.
 // einIcon = ein festes Symbol fuer alle Zeilen; iconCb = Symbol je Zeile.
 static void liste(int anzahl, int wahl, const char *(*name)(int), String (*wert)(int),
                   int einIcon = IC_NONE, Icon (*iconCb)(int) = nullptr) {
   mit.liste(anzahl, wahl, name, wert, nullptr);
-  if (!istFlach) { listeAbgesetzt(anzahl, wahl, name, wert, einIcon, iconCb); return; }
-  const Farben &f = farbe();
-  const Schrift &s = schrift();
-  const int sichtbar = schriftWahl ? 2 : 3;
-  const int x = 6, w = W - 12 - 4;                  // 4 px rechts fuer Scrollbalken
-  const int zeile = (H - KOPF - FUSS) / sichtbar;
-  const int th = zeile - 3;
-  const int erste = constrain(wahl - sichtbar / 2, 0, max(0, anzahl - sichtbar));
-
-  for (int i = 0; i < sichtbar && erste + i < anzahl; i++) {
-    const int nr = erste + i;
-    const int y = KOPF + 2 + i * zeile;
-    const bool akt = (nr == wahl);
-    const uint16_t bg = akt ? f.wahl : f.hg;
-    const uint16_t fg = akt ? f.wahlText : f.text;
-    const uint16_t ic = akt ? f.wahlText : f.wahl;
-    const uint16_t rand = akt ? f.info : f.wahl;
-    if (akt) bild.fillRoundRect(x, y, w, th, 7, bg);
-    bild.drawRoundRect(x, y, w, th, 7, rand);
-    const int grund = y + (th + s.gross) / 2;
-    const int sym = iconCb ? iconCb(nr) : einIcon;
-    int tx = x + 10;
-    if (sym != IC_NONE) { menuIcon(sym, x + 17, y + th / 2, ic, bg, 0.82f); tx = x + 34; }
-    int labelB = w - (tx - x) - 4;
-    if (wert) {
-      const String v = wert(nr);
-      if (v.length()) {
-        const int vw = textBreite(bild, s, v.c_str());
-        textLinks(bild, s, v.c_str(), x + w - vw - 8, grund, fg);
-        labelB -= vw + 10;
-      }
-    }
-    laufText(0, s, name(nr), tx, labelB, grund, fg, akt);
-  }
-  // Scrollbalken rechts:
-  if (anzahl > sichtbar) {
-    const int hoehe = H - KOPF - FUSS;
-    const int b = max(10, hoehe * sichtbar / anzahl);
-    const int y = KOPF + (hoehe - b) * erste / (anzahl - sichtbar);
-    bild.fillRect(W - 4, y, 3, b, f.info);
-  }
+  listeAbgesetzt(anzahl, wahl, name, wert, einIcon, iconCb);
 }
 
 static const char *menueName(int i) {
@@ -771,8 +727,7 @@ static String einstWert(int i) {
     case 0: return String(helligkeit) + "%";
     case 1: return schriftWahl ? T("Riesig", "Huge") : T("Gross", "Large");
     case 2: return !sprache ? farbe().name : farbWahl ? "Light" : "Dark";
-    case 3: return menuStil == 0 ? T("Einzeln", "Single")
-                 : menuStil == 1 ? T("Kacheln", "Tiles") : T("Liste", "List");
+    case 3: return menuStil ? T("Liste", "List") : T("Einzeln", "Single");
     case 4: return ton.staerke == 0 ? T("Aus", "Off")
                  : ton.staerke == 1 ? T("Leise", "Quiet") : T("Laut", "Loud");
     case 5: return kruemelTon ? T("An", "On") : T("Aus", "Off");
@@ -1042,40 +997,6 @@ static void menueRiesen() {
       if (i == menueWahl) stil::flaeche(x0 + i * sp - 4, y + h + 5, 9, 4, 2, stil::SY + 1);
       else                stil::flaeche(x0 + i * sp - 1, y + h + 5, 4, 4, 2, stil::DIMM);
     }
-  }
-}
-
-// Hauptmenue-Stil 1: grosse Kacheln, Symbol links, Text rechts. Nicht
-// gewaehlt: grau + gelber Rand + gelbes Symbol + weisse Schrift.
-// Gewaehlt: gelb + grauer Rand + dunkle Schrift/Symbol.
-static void menueKacheln() {
-  mit.liste(MENUE_N, menueWahl, menueName, nullptr, nullptr);
-  const Farben &f = farbe();
-  const Schrift &s = schrift();
-  const int sichtbar = 3;
-  const int x = 6, w = W - 12 - 4;                  // 4 px rechts fuer Scrollbalken
-  const int zeile = (H - KOPF - FUSS) / sichtbar;
-  const int th = zeile - 3;
-  const int erste = constrain(menueWahl - sichtbar / 2, 0, max(0, MENUE_N - sichtbar));
-  for (int i = 0; i < sichtbar && erste + i < MENUE_N; i++) {
-    const int idx = erste + i;
-    const int y = KOPF + 2 + i * zeile;
-    const bool akt = (idx == menueWahl);
-    const uint16_t bg = akt ? f.wahl : f.hg;
-    const uint16_t fg = akt ? f.wahlText : f.text;
-    const uint16_t ic = akt ? f.wahlText : f.wahl;  // Symbol: gelb, gewaehlt dunkel
-    const uint16_t rand = akt ? f.info : f.wahl;    // Rand: gelb, gewaehlt grau
-    if (akt) bild.fillRoundRect(x, y, w, th, 7, bg);
-    bild.drawRoundRect(x, y, w, th, 7, rand);
-    menuIcon(iconFuer(MENUE[idx].ziel), x + 19, y + th / 2, ic, bg, 0.9f);
-    const int grund = y + (th + s.gross) / 2;
-    laufText(0, s, menueName(idx), x + 38, w - 44, grund, fg, akt);
-  }
-  if (MENUE_N > sichtbar) {
-    const int hoehe = H - KOPF - FUSS;
-    const int b = max(12, hoehe * sichtbar / MENUE_N);
-    const int yb = KOPF + (hoehe - b) * erste / (MENUE_N - sichtbar);
-    bild.fillRect(W - 4, yb, 3, b, f.info);
   }
 }
 
@@ -4307,49 +4228,81 @@ static void funkSeite() {
   }
 }
 
-// Kleiner Kruemel aus einfachen Formen (fuers Menue, spart Sprite-RAM).
-// x = linke Kante, y = obere Kante; rechts = Blickrichtung; schritt = Beinphase.
-static void kruemelMini(int x, int y, bool rechts, int schritt) {
-  const uint16_t koerper = 0xAB67;   // warmes Braun
-  const uint16_t creme   = 0xF759;   // heller Bauchfleck
-  const uint16_t dunkel  = 0x4142;   // Auge/Ohr/Beine
-
-  // Beine (zwei Phasen, leichtes Trippeln)
-  const int b = schritt & 1;
-  bild.fillRect(x + 3,  y + 8, 2, 2 + b,       dunkel);
-  bild.fillRect(x + 10, y + 8, 2, 2 + (1 - b), dunkel);
-  // Koerper
-  bild.fillRoundRect(x, y, 16, 9, 4, koerper);
-  bild.fillRect(x + 6, y + 2, 5, 3, creme);     // Fellfleck
-  // Kopf vorne in Laufrichtung
-  const int kx = rechts ? x + 12 : x - 1;
-  bild.fillRoundRect(kx, y + 1, 5, 7, 2, koerper);
-  bild.fillRect(rechts ? x + 10 : x + 5, y - 1, 2, 2, dunkel);        // Ohr
-  bild.fillRect(rechts ? kx + 3 : kx + 1, y + 3, 1, 1, dunkel);       // Auge
-}
-
-// Kuerzt einen Text, bis er in die Breite passt (mit ".." am Ende).
-static String passend(const Schrift &s, const String &text, int breite) {
-  if (textBreite(bild, s, text.c_str()) <= breite) return text;
-  String t = text;
-  while (t.length() > 1 && textBreite(bild, s, (t + "..").c_str()) > breite) t.remove(t.length() - 1);
-  return t + "..";
-}
-
 // --- MP3-Player -------------------------------------------------------
-// Oben unsere Statusleiste, darunter drei gerahmte Kaesten:
-// links die Titelliste (scrollende Namen), rechts oben Equalizer + Zeit,
-// rechts unten die Bedientasten grafisch. Zeichnet sich ~10x/s neu (loop()).
+// Links fuenf Titel, rechts Zeit, Fortschritt und Equalizer mit dem kleinen
+// Kruemel (szenen.h), unten die Tasten. Zeichnet sich ~10x/s neu (loop()).
 static void zweitMusik();
-static void mp3Seite() {
-  const Farben &f = farbe();
-  const uint16_t PAN   = stil::farbton(stil::SCHWARZ);                 // schwarze Panels
-  const uint16_t GRUEN = 0x07E0, GELB = 0xFFE0, ORANGE = 0xFD20;
-  const uint16_t WEISS = 0xFFFF;
-  const uint16_t GRAU  = bild.color565(150, 150, 190);
-  const uint16_t GRAUD = bild.color565(40, 40, 78);
 
-  // Statusleiste oben (Akku/WLAN/Uhr wie ueberall).
+// Dateiname ohne Endung.
+static String ohneEndung(const String &n) {
+  const int p = n.lastIndexOf('.');
+  return p > 0 ? n.substring(0, p) : n;
+}
+
+static void mp3Liste() {
+  const int zeilen = 5, zh = 17, lx = 5, ly = 30, lw = 116;
+  const int n = mp3.dateien.size(), erste = constrain(mp3Wahl - zeilen / 2, 0, max(0, n - zeilen));
+  stil::mulde(2, 28, 128, 89, 6);
+  if (!n) {
+    textLinks(bild, SCHRIFT_MITTEL, T("Keine Musik", "No music"), 10, 52, farbe().text);
+    textLinks(bild, SCHRIFT_KLEIN, T("Ordner /Musik", "Create folder"), 10, 74, farbe().info);
+    textLinks(bild, SCHRIFT_KLEIN, T("auf SD anlegen", "/Musik on SD"), 10, 90, farbe().info);
+    return;
+  }
+  for (int i = 0; i < zeilen && erste + i < n; i++) {
+    const int nr = erste + i, y = ly + i * zh;
+    const bool akt = nr == mp3Wahl, spielt = mp3.belegt && nr == mp3.aktuell;
+    if (akt) {
+      stil::flaeche(lx, y - 1, lw, 17, 5, stil::AR, 6);
+      stil::flaeche(lx + 1, y, lw - 2, 15, 4, stil::AN, 8);
+    }
+    const uint16_t f = akt ? farbe().wahlText : spielt ? stil::farbton(stil::SY + 1) : farbe().text;
+    int x = lx + 5;
+    if (spielt) {
+      if (mp3.pause) { bild.fillRect(x, y + 4, 2, 8, f); bild.fillRect(x + 4, y + 4, 2, 8, f); }
+      else bild.fillTriangle(x, y + 3, x, y + 13, x + 6, y + 8, f);
+      x += 10;
+    }
+    // Der gewaehlte und der laufende Titel laufen durch, die anderen enden mit "..".
+    laufText(akt ? 0 : 1, SCHRIFT_MITTEL, ohneEndung(mp3.dateien[nr]).c_str(), x, lx + lw - 4 - x, y + 12, f, akt || spielt);
+  }
+  if (n > zeilen) {
+    const int hoehe = zh * zeilen - 3, l = max(10, hoehe * zeilen / n);
+    stil::flaeche(lx + lw + 3, ly, 3, hoehe, 1, stil::FL + 1);
+    stil::flaeche(lx + lw + 3, ly + (hoehe - l) * erste / (n - zeilen), 3, l, 1, stil::SY + 1);
+  }
+}
+
+// Tasten in einer Zeile: Pfeile, Enter = Wiedergabe/Pause, Leertaste = Stopp, ] und \ = Lautstaerke.
+static void mp3Tasten() {
+  const uint16_t f = stil::farbton(stil::SY + 1), t = farbe().text;
+  const int y = H - 16, rand = (18 - textBreite(bild, SCHRIFT_KLEIN, " ")) / 2;
+  int x = 4;
+  int b = stil::kappe(" ", x, rand, t), m = x + b / 2 - 1;
+  bild.fillTriangle(m, y + 2, m - 3, y + 5, m + 3, y + 5, t);
+  bild.fillTriangle(m, y + 10, m - 3, y + 7, m + 3, y + 7, t);
+  x += b + 2;
+  b = stil::kappe(" ", x, rand, t); m = x + b / 2 - 1;
+  bild.fillTriangle(m - 6, y + 6, m - 2, y + 2, m - 2, y + 10, t);
+  bild.fillTriangle(m + 6, y + 6, m + 2, y + 2, m + 2, y + 10, t);
+  x += b + 5;
+  x += stil::kappe("Enter", x, 4, t) + 3;
+  bild.fillTriangle(x, y + 2, x, y + 10, x + 5, y + 6, f);
+  bild.fillRect(x + 8, y + 2, 2, 9, f); bild.fillRect(x + 11, y + 2, 2, 9, f);
+  x += 18;
+  x += stil::kappe(T("Leer", "Space"), x, 4, t) + 3;
+  bild.fillRect(x, y + 3, 8, 8, f);
+  x += 13;
+  x += stil::kappe("]", x, 4, t) + 3;
+  for (int i = 0; i < 6; i++) {                             // Lautstaerke 0..12
+    const int h = 2 + i * 2;
+    bild.fillRect(x + i * 3, y + 13 - h, 2, h, i * 2 < mp3.lautst ? f : stil::farbton(stil::DIMM));
+  }
+  x += 20;
+  stil::kappe("\\", x, 4, t);
+}
+
+static void mp3Seite() {
   char uhr[12] = ""; tm zt;
   if (uhrzeit(zt)) strftime(uhr, sizeof uhr, "%H:%M", &zt);
   rahmen(T("Musik", "Music"), uhr, "");
@@ -4357,119 +4310,27 @@ static void mp3Seite() {
     mit.liste(mp3.dateien.size(), mp3Wahl, [](int i) { return mp3.dateien[i].c_str(); }, nullptr, nullptr);
     if (mit.listeDa()) zweitMusik();
   }
+  mp3Liste();
+  mp3Tasten();
 
-  // === Linker Kasten: Titelliste ===
-  // Breite der Titelliste ergibt sich aus dem Tastenkasten rechts: dessen
-  // Beschriftungen (je Sprache verschieden lang) muessen ganz hineinpassen.
-  const int kw = 18;                                        // Breite einer Tastenkappe
-  const char *tListe = T("Liste", "List"), *tTitel = T("Titel", "Track");
-  const char *tEnter = "Enter", *tLeer = T("Leer", "Space");
-  const int bLinks  = max(textBreite(bild, SCHRIFT_KLEIN, tListe), textBreite(bild, SCHRIFT_KLEIN, tTitel));
-  const int bRechts = max(textBreite(bild, SCHRIFT_KLEIN, tEnter), textBreite(bild, SCHRIFT_KLEIN, tLeer));
-  const int rwSoll = 4 + kw + 2 + bLinks + 4 + kw + 2 + bRechts + 3;
-  const int LX = 2, LY = KOPF + 2, LW = min(126, W - 6 - rwSoll), LH = H - LY - 2;
-  bild.fillRect(LX, LY, LW, LH, PAN);
-  bild.drawRect(LX, LY, LW, LH, ORANGE);
-  const int innenX = LX + 4, innenW = LW - 8 - 4;   // 4 px fuer Scrollbalken rechts
-  if (mp3.dateien.empty()) {
-    textLinks(bild, SCHRIFT_MITTEL, T("Keine Musik", "No music"), LX + 6, LY + 24, GRUEN);
-    textLinks(bild, SCHRIFT_KLEIN, T("Ordner /Musik auf", "Create folder /Musik"), LX + 6, LY + 46, GRAU);
-    textLinks(bild, SCHRIFT_KLEIN, T("der SD anlegen.", "on the SD card."),   LX + 6, LY + 60, GRAU);
-  } else {
-    const int anzahl = mp3.dateien.size();
-    const int zh = 16, zeilen = (LH - 6) / zh;        // groessere Schrift
-    const int erste = constrain(mp3Wahl - zeilen / 2, 0, max(0, anzahl - zeilen));
-    static int rollX = 0, rollWahl = -1;
-    if (mp3Wahl != rollWahl) { rollWahl = mp3Wahl; rollX = 0; }   // Auswahl gewechselt: zuruecksetzen
-    for (int i = 0; i < zeilen && erste + i < anzahl; i++) {
-      const int nr = erste + i, ry = LY + 3 + i * zh;
-      const bool gewaehlt = (nr == mp3Wahl);
-      const bool spielt = mp3.belegt && nr == mp3.aktuell;
-      if (gewaehlt) bild.fillRect(LX + 2, ry, LW - 4, zh - 1, GRAUD);
-      const uint16_t tf = gewaehlt ? WEISS : GRUEN;
-      const String voll = (spielt ? ">" : " ") + mp3.dateien[nr];
-      const int breite = textBreite(bild, SCHRIFT_MITTEL, voll.c_str());
-      if (gewaehlt && breite > innenW) {              // ausgewaehlten langen Namen scrollen
-        rollX += 2;
-        if (rollX > breite - innenW + 20) rollX = -10;
-        bild.setClipRect(innenX, ry, innenW, zh);
-        textLinks(bild, SCHRIFT_MITTEL, voll.c_str(), innenX - max(0, rollX), ry + zh - 4, tf);
-        bild.clearClipRect();
-      } else {
-        textLinks(bild, SCHRIFT_MITTEL, passend(SCHRIFT_MITTEL, voll, innenW).c_str(), innenX, ry + zh - 4, tf);
-      }
-    }
-    // Scrollbalken rechts im Kasten.
-    bild.fillRect(LX + LW - 5, LY + 2, 3, LH - 4, GRAUD);
-    if (anzahl > zeilen) {
-      const int th = max(10, (LH - 4) * zeilen / anzahl);
-      const int ty = LY + 2 + (LH - 4 - th) * erste / max(1, anzahl - zeilen);
-      bild.fillRect(LX + LW - 5, ty, 3, th, GRAU);
-    }
+  const int x = 134, rechts = W - 5;
+  const uint32_t sek = mp3.belegt ? mp3.posMs / 1000 : 0, dauer = mp3.belegt ? mp3.dauerMs / 1000 : 0;
+  char t[12];
+  snprintf(t, sizeof t, "%lu:%02lu", (unsigned long)(sek / 60), (unsigned long)(sek % 60));
+  stil::fett(SCHRIFT_GROSS, t, x, 47, stil::farbton(stil::SY + 1));
+  const int breit = textBreite(bild, SCHRIFT_GROSS, t);
+  if (dauer) {                                             // Laenge nur, wenn sie danebenpasst
+    snprintf(t, sizeof t, "%lu:%02lu", (unsigned long)(dauer / 60), (unsigned long)(dauer % 60));
+    if (breit + textBreite(bild, SCHRIFT_KLEIN, t) < 96) textRechts(bild, SCHRIFT_KLEIN, t, rechts, 47, farbe().info);
   }
-
-  // === Rechter Kasten oben: Equalizer + Zeit ===
-  const int RX = LX + LW + 2, RW = W - RX - 2;
-  const int EY = KOPF + 2, EH = 48;
-  bild.fillRect(RX, EY, RW, EH, PAN);
-  bild.drawRect(RX, EY, RW, EH, GRUEN);
-  // Zeit gross.
-  const uint32_t sek = mp3.belegt ? mp3.posMs / 1000 : 0;
-  char zeit[8]; snprintf(zeit, sizeof zeit, "%lu:%02lu", (unsigned long)(sek / 60), (unsigned long)(sek % 60));
-  textLinks(bild, SCHRIFT_GROSS, zeit, RX + 5, EY + 20, GRUEN);
-  const char *zust = !mp3.belegt ? (mp3.nichtSpielbar ? T("FEHLER", "ERROR") : "STOP") : mp3.pause ? "PAUSE" : "PLAY";
-  textRechts(bild, SCHRIFT_KLEIN, zust, RX + RW - 4, EY + 12, GELB);
-  // Spektrum (Winamp-Flackern; kein echtes FFT).
-  static uint8_t spec[16];
-  const bool laeuft = mp3.belegt && !mp3.pause;
-  const int balken = (RW - 10) / 6;
-  for (int i = 0; i < balken && i < 16; i++) {
-    if (laeuft) spec[i] = random(1, 6);
-    else if (!mp3.belegt) spec[i] = 0;
-    for (int j = 0; j < spec[i]; j++)
-      bild.fillRect(RX + 5 + i * 6, EY + EH - 4 - j * 4, 4, 3, j >= 4 ? ORANGE : GRUEN);
+  stil::balken(x - 1, 51, rechts - x + 1, 7, dauer ? min<uint32_t>(1000, sek * 1000 / dauer) : 0, stil::SY, 6);
+  if (!mp3.belegt || mp3.pause) {
+    const char *z = mp3.belegt ? "Pause" : mp3.nichtSpielbar ? T("Fehler", "Error") : "Stop";
+    textLinks(bild, SCHRIFT_KLEIN, z, x + (100 - textBreite(bild, SCHRIFT_KLEIN, z)) / 2, 78,
+              !mp3.belegt && mp3.nichtSpielbar ? stil::farbton(stil::ROT) : farbe().info);
   }
-
-  // === Rechter Kasten unten: Bedientasten grafisch ===
-  // Pfeiltasten: Pfeile auf der Kappe, daneben die Funktion (Liste/Titel).
-  // Play/Stop/Lautstaerke: Symbol auf der Kappe, daneben die Taste.
-  const int CY = EY + EH + 2, CH = H - CY - 2;
-  bild.fillRect(RX, CY, RW, CH, PAN);
-  bild.drawRect(RX, CY, RW, CH, GELB);
-  const int khh = 14, rh = CH / 3;
-  const int sp0 = RX + 4, sp1 = sp0 + kw + 2 + bLinks + 4;
-
-  // Graue Tastenkappe mit Text rechts daneben.
-  auto kappe = [&](int x, int y, const char *taste) {
-    bild.fillRoundRect(x, y, kw, khh, 3, GRAU);
-    textLinks(bild, SCHRIFT_KLEIN, taste, x + kw + 2, y + khh - 3, WEISS);
-  };
-  auto listeSym = [&](int x, int y) {              // Liste hoch/runter
-    bild.fillTriangle(x + kw/2, y + 2, x + kw/2 - 3, y + 6, x + kw/2 + 3, y + 6, PAN);
-    bild.fillTriangle(x + kw/2, y + khh - 2, x + kw/2 - 3, y + khh - 6, x + kw/2 + 3, y + khh - 6, PAN);
-  };
-  auto titelSym = [&](int x, int y) {              // voriger/naechster Titel
-    bild.fillTriangle(x + 2, y + khh/2, x + 6, y + khh/2 - 4, x + 6, y + khh/2 + 4, PAN);
-    bild.fillTriangle(x + kw - 3, y + khh/2, x + kw - 7, y + khh/2 - 4, x + kw - 7, y + khh/2 + 4, PAN);
-  };
-  auto playSym = [&](int x, int y) {               // Play/Pause: Dreieck + zwei Balken
-    bild.fillTriangle(x + 3, y + 3, x + 3, y + khh - 4, x + 8, y + khh/2, PAN);
-    bild.fillRect(x + 10, y + 3, 2, khh - 6, PAN);
-    bild.fillRect(x + 13, y + 3, 2, khh - 6, PAN);
-  };
-  auto stopSym  = [&](int x, int y) { bild.fillRect(x + kw/2 - 3, y + khh/2 - 3, 6, 6, PAN); };
-  auto minusSym = [&](int x, int y) { bild.fillRect(x + kw/2 - 4, y + khh/2 - 1, 8, 3, PAN); };
-  auto plusSym  = [&](int x, int y) { minusSym(x, y); bild.fillRect(x + kw/2 - 1, y + khh/2 - 4, 3, 9, PAN); };
-
-  int ry = CY + 3;
-  kappe(sp0, ry, tListe);  listeSym(sp0, ry);       // Pfeile hoch/runter: Liste
-  kappe(sp1, ry, tEnter);  playSym(sp1, ry);        // Enter: Abspielen / Pause
-  ry += rh;
-  kappe(sp0, ry, tTitel);  titelSym(sp0, ry);       // Pfeile links/rechts: Titel
-  kappe(sp1, ry, tLeer);   stopSym(sp1, ry);        // Leertaste: Stop
-  ry += rh;
-  kappe(sp0, ry, "]");     minusSym(sp0, ry);       // leiser
-  kappe(sp1, ry, "\\");    plusSym(sp1, ry);        // lauter
+  szene::playerTakt(mp3.belegt && !mp3.pause, farbWahl);
+  szene::art = szene::PLAYER;
 }
 
 // --- Datei-Transfer per Web-GUI --------------------------------------
@@ -5155,27 +5016,28 @@ static void zeichnen() {
   tm zeit;
   const bool geheim = zweitGeheim();
   auswahlDunkel(false);
-  istFlach = false;
   if (zweit.an) mit.beginn(zweit, &bild, KOPF, H, farbe().wahlText, zweit.verbunden() && !geheim && zweitAnsicht() == KS_LISTE);
   if (zweit.an && geheim) mit.geheim(zweit, "KrümelOS", T("Diese Seite zeigt nur der Cardputer.", "Only the Cardputer shows this page."));
   stil::normal();
   titelLaeuft = false;                         // setzen rahmen() und laufText() bei Bedarf neu
   szene::art = szene::KEINE;                   // setzt die Seite, wenn sie ein Bild hat
+  szene::miniX = -1;
   if (weckerKlingelt) { weckerBild(); mit.ende(); if (szene::art) buddy.seiteZeigen(display); else stil::ausgeben(display); return; }
   if (neuVBild) { neuVSeite(); mit.ende(); stil::ausgeben(display); return; }
   switch (seite) {
     case S_MENUE:
       if (uhrzeit(zeit)) strftime(pos, sizeof pos, "%H:%M", &zeit);
       else snprintf(pos, sizeof pos, "%d/%d", menueWahl + 1, MENUE_N);
-      if (menuStil == 0 || farbWahl) riesenFarben();   // das Hellgrau fehlt in der normalen Tabelle
-      rahmen(T("Menü", "Menu"), pos, tastaturOk ? "" : T("Tastatur nicht gefunden!", "Keyboard not found!"), true);
-      if (menuStil == 0)      menueRiesen();
-      else if (menuStil == 1) menueKacheln();
-      else                    liste(MENUE_N, menueWahl, menueName, nullptr, IC_NONE, menueListIcon);
+      if (menuStil == 0) riesenFarben();
+      rahmen(T("Menü", "Menu"), pos, tastaturOk ? "" : T("Tastatur nicht gefunden!", "Keyboard not found!"), menuStil == 0);
+      if (menuStil == 0) menueRiesen();
+      else               liste(MENUE_N, menueWahl, menueName, nullptr, IC_NONE, menueListIcon);
       if (mit.listeDa()) zweitMenue();
       if (tastaturOk) {
         textRechts(bild, SCHRIFT_KLEIN, T("Enter öffnen", "Enter open"), W - 8, H - 5, farbe().info);
-        kruemelMini(wandX, H - 13, wandDir > 0, wandStep);   // laeuft unten entlang
+        if (!menuKruemel && !gagLaeuft) {                    // laeuft unten entlang, ausser der grosse ist da
+          szene::miniX = wandX; szene::miniSchritt = wandStep; szene::miniRechts = wandDir > 0;
+        }
       }
       if (mp3.belegt)                                        // Musik laeuft im Hintergrund
         textLinks(bild, SCHRIFT_KLEIN, mp3.pause ? T("|| Musik", "|| Music") : T("> Musik", "> Music"), 8, H - 5, farbWahl ? stil::farbton(stil::GRUEN) : (uint16_t)0x07E0);
@@ -5252,7 +5114,7 @@ static void zeichnen() {
   } else if (gagLaeuft && gagErlaubt()) {
     buddy.laufEinblenden(bild, display, gagX, gagFrame);
   }
-  else if (szene::art != szene::KEINE)
+  else if (szene::art != szene::KEINE || szene::miniX >= 0)
     buddy.seiteZeigen(display);
   else
     stil::ausgeben(display);
@@ -5275,7 +5137,7 @@ static void einstellungAendern(int richtung) {
       speicher.putInt("farbe", farbWahl);
       break;
     case 3:
-      menuStil = (menuStil + richtung + 3) % 3;    // 0 Einzeln, 1 Kacheln, 2 Liste
+      menuStil = menuStil ? 0 : 2;                 // Einzeln <-> Liste
       speicher.putInt("mstil", menuStil);
       break;
     case 4:
@@ -7088,8 +6950,9 @@ void loop() {
   if (seite == S_MENUE && tastaturOk && millis() - wandAb >= 150) {
     wandAb = millis();
     wandX += wandDir * 3;
-    if (wandX > W - 100) { wandX = W - 100; wandDir = -1; }
-    if (wandX < 6)       { wandX = 6;       wandDir =  1; }
+    const int links = web.laeuft ? (mp3.belegt ? 100 : 38) : mp3.belegt ? 68 : 6;   // Platz fuer "Musik" und "Web"
+    if (wandX > W - 124) { wandX = W - 124; wandDir = -1; }
+    if (wandX < links)   { wandX = links;   wandDir =  1; }
     wandStep++;
     neu = true;
   }

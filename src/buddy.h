@@ -653,7 +653,6 @@ public:
     const KruemelAnim &a = KRUEMEL_ANIM[anim];
     for (int y0 = 0; y0 < HOEHE; y0 += STREIFEN_H) {
       fensterHintergrund(c, y0, W);                 // gemuetliches Zimmer VOR allem
-      if (!weg) kruemel(c, posX - a.ox, HOEHE - a.h, y0, (anim == KA_LAUFEN && richtung < 0));
       // Oben ist nur bei den niedrigen Animationen Platz:
       if (a.h <= 105) {
         if (spruch) schattenText(c, SCHRIFT_MITTEL, spruch, 6, 20 - y0, text);
@@ -669,6 +668,8 @@ public:
       schattenText(c, SCHRIFT_MITTEL, t, x, 65 - y0, text);
       balken(c, y0, T("Satt", "Food"), satt, x, 84, text);
       balken(c, y0, T("Laune", "Mood"), laune, x, 113, text);
+      // Kruemel steht immer vorn, die Werte liegen dahinter:
+      if (!weg) kruemel(c, posX - a.ox, HOEHE - a.h, y0, (anim == KA_LAUFEN && richtung < 0));
       if (weg && menueHinweis) {                    // rechts rausgelaufen: kurze Einblendung
         const char *z1 = T("Krümel möchte sich", "Krümel wants to"), *z2 = T("das Menü ansehen.", "see the menu.");
         const int w1 = textBreite(c, SCHRIFT_MITTEL, z1), w2 = textBreite(c, SCHRIFT_MITTEL, z2);

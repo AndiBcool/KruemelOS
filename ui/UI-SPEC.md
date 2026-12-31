@@ -9,7 +9,7 @@
 - **Alle Untermenüs & Listen: Balken-Stil** — umrandete Kacheln, Symbol **links** + Text rechts, gewählt = gelbe Füllung / grauer Rand / **graue** Schrift+Symbol. Status (An/Aus) als 1/3-Kachel rechts: An = gelb, Aus = grau. (Die alte „volle gelbe Leiste ohne Icon" aus `liste()` wird auf diesen Balken-Stil mit Icon vereinheitlicht.)
 - **Kopfzeile:** **nur Akku-Prozent** rechts, **Akku-Symbol weglassen** (spart Platz). In Einstellungen Option **„Akku: % / Symbol"** (Standard %).
 - **Symbole:** neues gefülltes/rundes Set, siehe `ui/icons.svg` + Galerie. In `menuIcon()` nachzeichnen (gefüllte Primitive) oder als kleine Bitmaps. Gewählt = graue Füllfarbe (`wahlText`), Loch = Kachelfarbe.
-- **NICHT anfassen:** **Musik** (guter MP3-Player im Winamp-Stil ist fertig) und **Krümel/Buddy** (laufender Guinea-Buddy ist fertig) bleiben unverändert.
+- **NICHT anfassen:** der große **Krümel/Buddy** (laufender Guinea-Buddy) bleibt unverändert. Der Musikplayer hat seit dem 31.12.2026 ein neues Aussehen, siehe „Musikplayer“.
 
 ## Warum sah es in der Firmware bisher anders aus?
 1. **Farbraum:** M5GFX rechnet in **RGB565**. Die `Farben`-Struktur nutzt bereits RGB565 — die Zielwerte unten also 1:1 ins `FARBEN`-Array übernehmen, nicht aus Hex schätzen.
@@ -35,7 +35,7 @@ Struktur: `{ name, hg, text, info, kopf, kopfText, wahl, wahlText }`
 
 (Vorher war `wahl = 0xFFE0` reines Gelb und `hg = 0x0000` reines Schwarz — daher der Unterschied zum Mockup. Das wärmere Gelb `0xF603` + dunkler Grund `0x0884` ergeben das Mockup-Aussehen. „Hell"/„Gelb" nach Geschmack analog anpassen.)
 
-## Kachel-Zustände (gilt für Stil 1 und Untermenüs)
+## Kachel-Zustände (gilt für Liste und Untermenüs)
 | Zustand | Füllung | Rand (2 px) | Symbol | Schrift |
 |---|---|---|---|---|
 | Normal | `hg` | `wahl` (gelb) | `wahl` (gelb) | `text` (weiß) |
@@ -45,7 +45,7 @@ Struktur: `{ name, hg, text, info, kopf, kopfText, wahl, wahlText }`
 Symbol **links**, Beschriftung **rechts daneben** (gut lesbar) — nie klein darunter. (Ausnahme: Stil 0, siehe unten.)
 
 ## Hauptmenü — drei Stile (`menuStil`), Default = 0
-`EINST → "Menü-Stil"` schaltet: **0 = Einzeln**, 1 = Kacheln, 2 = Liste.
+`EINST → "Menü-Stil"` schaltet: **0 = Einzeln**, 2 = Liste. (1 = Kacheln gab es bis v1.3, wird als Liste gelesen.)
 
 ### Stil 0 — Einzeln (EINE Riesenkachel) ← aktuell gewünscht · `ui/main_menu.svg`
 Ein Menüpunkt groß, Blättern mit `;` / `.`, Positionspunkte unten.
@@ -58,7 +58,7 @@ Ein Menüpunkt groß, Blättern mit `;` / `.`, Positionspunkte unten.
 | Positionspunkte | 13 Stück, y `H-7=128`, r `2`, Abstand `10`, ab x `60`; aktiv `wahl`, sonst `info` |
 | Pfeile ◀ ▶ | optisch optional (Navigation real über Tasten) |
 
-### Stil 1 — Kacheln (3 sichtbar, scrollt) · siehe `kachelListe`
+### Stil 2 — Liste (3 sichtbar, scrollt; bei Schrift „Riesig“ 2) · siehe `liste()`
 | Element | Wert |
 |---|---|
 | Kachel | x `6`, b `W-16 = 224`, Zeilenhöhe `(H-KOPF-FUSS)/3 ≈ 30`, Kachelhöhe `zeile-3 = 27`, Radius `7` |
@@ -123,7 +123,7 @@ Flächig gezeichnet (fillRect/Linien/Ellipsen), **dunkel** → weißer/grauer Te
 - **Nur** das Hauptmenü im großen Stil ist abgesetzt: Kachel 192×77 px bei (24, 31) mit Verlauf, 2 px goldenem Rand und Schatten,
   Zeichen 44 px aus `src/symbole.h` (erzeugt von `werkzeuge/symbole.py`) in dunklem Feld, Name fett in `SCHRIFT_GROSS`.
   Zeichnen über `src/stil.h` (eigene Farbtabelle, kein zusätzlicher Bildspeicher).
-- Die kleinen Menü-Stile „Kacheln“ und „Liste“ im Hauptmenü bleiben flach. Untermenüs sind abgesetzt (`zeileAbgesetzt()`),
+- Der Menü-Stil „Liste“ und die Untermenüs sind abgesetzt (`zeileAbgesetzt()`),
   behalten aber die Zeichen aus `menuIcon()` und ihre Schriftgröße.
 - **Schrift wird nie kleiner, damit ein Text passt.** In der gewählten Zeile läuft er durch (`laufText()`), sonst Kürzung mit „..“.
 - Krümel bleibt unverändert.
@@ -144,3 +144,15 @@ Flächig gezeichnet (fillRect/Linien/Ellipsen), **dunkel** → weißer/grauer Te
 - Hell = Hellgrau mit Stahlblau: Grund `0xCE9B`, Text `0x0000`, Info `0x4208`, Kopf und Auswahl `0x19EB`, Schrift darauf `0xFFFF`.
   Kacheln sind heller als der Grund, der gewählte Punkt und „An“ sind stahlblau. Verläufe stehen in `TOENE` in `src/stil.h`.
 - Krümels Räume sind in beiden Schemen dunkel und bekommen immer die Farben von „Dunkel“.
+
+## Kleiner Krümel
+- 24×17 Pixel, 4 Schritte, `src/mini_kruemel.h` (erzeugt von `werkzeuge/mini_kruemel.py`), gezeichnet von `szene::mini()`.
+- Läuft im Hauptmenü unten (y 118) bis kurz vor „Enter öffnen“ und lässt links Platz für „Musik“ und „Web“.
+- **Nie zusammen mit dem großen Krümel zeigen**, auch nicht auf dem Zweitbildschirm.
+
+## Musikplayer
+- Links fünf Titel (17 px je Zeile, `SCHRIFT_MITTEL`), ohne Dateiendung. Der gewählte und der laufende Titel laufen durch,
+  die anderen stehen still und enden mit „..“.
+- Rechts Spielzeit, Länge (falls Platz), Fortschritt und Equalizer. Darauf hüpft der kleine Krümel mit Noten;
+  bei Pause, Stopp und Fehler steht er still und darüber steht das Wort.
+- Unten die Tasten in einer Zeile, Lautstärke als sechs Balken. Kein Plattenspieler.

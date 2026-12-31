@@ -41,7 +41,7 @@ Vor einem Update die Hinweise beim Release lesen, dort steht, wie Krümels Stand
 | **Buddy** | Meerschweinchen Krümel: füttern, streicheln, Level, Trophäen, Geheimraum mit Spiel, Fundstücken und Tagebuch. Lässt sich auch mit NFC-Aufklebern füttern und streicheln (NFC > Krümelfutter). Krümel freut sich über gefundene Geräte und Netze. |
 | **Notizen** | Texte tippen und auf der SD-Karte speichern |
 | **SD-Karte** | Dateien ansehen, Datei-Transfer im Browser (WLAN oder eigener Hotspot), als USB-Stick am PC |
-| **Einstellungen** | Deutsch/Englisch, Helligkeit, große oder riesige Schrift, Farbschema Dunkel oder Hell, drei Menü-Stile, Ton, Firmware-Update von der SD-Karte, Hinweis auf neue Versionen, an die Krümel alle 30 Minuten erinnert (bei WLAN-Verbindung wird dafür höchstens einmal täglich die Versionsliste auf GitHub abgefragt, abschaltbar unter „Updates“) |
+| **Einstellungen** | Deutsch/Englisch, Helligkeit, große oder riesige Schrift, Farbschema Dunkel oder Hell, zwei Menü-Stile, Ton, Firmware-Update von der SD-Karte, Hinweis auf neue Versionen, an die Krümel alle 30 Minuten erinnert (bei WLAN-Verbindung wird dafür höchstens einmal täglich die Versionsliste auf GitHub abgefragt, abschaltbar unter „Updates“) |
 
 ## Zweitbildschirm (optional)
 
@@ -65,10 +65,10 @@ bei Bluetooth weiterlaufen. Der Kabelbetrieb ist eingebaut, aber am Gerät noch 
 | | |
 |:---:|:---:|
 | <img src="docs/bilder/start.png" width="360"><br>**Startbild** – Krümel begrüßt dich, unten siehst du, was schon bereit ist. | <img src="docs/bilder/menue.png" width="360"><br>**Hauptmenü** – ein großes Feld pro Funktion, mit Neuigkeiten direkt im Feld. Blättern mit den Pfeiltasten, Enter öffnet. |
-| <img src="docs/bilder/menue_kacheln.png" width="360"><br>**Menü als Kacheln** – alternativer Menü-Stil: Symbol links, Name rechts, Auswahl gelb. | <img src="docs/bilder/menue_kruemel.png" width="360"><br>**Besuch im Menü** – wenn man eine Weile nichts drückt, schaut Krümel vorbei und sagt etwas. |
+| <img src="docs/bilder/menue_liste.png" width="360"><br>**Menü als Liste** – der zweite Menü-Stil: mehrere Einträge auf einmal, Auswahl gelb. Unten läuft ein kleiner Krümel mit. | <img src="docs/bilder/menue_kruemel.png" width="360"><br>**Besuch im Menü** – wenn man eine Weile nichts drückt, schaut Krümel vorbei und sagt etwas. |
 | <img src="docs/bilder/suche.png" width="360"><br>**WLAN-Suche** – Netze erscheinen schon während der Suche. Je näher an der Mitte, desto stärker das Signal. | <img src="docs/bilder/netze.png" width="360"><br>**Netzliste** – Schloss für geschützte Netze, Balken für die Signalstärke. |
 | <img src="docs/bilder/gps.png" width="360"><br>**GPS-Suche** – zeigt, wie viele der vier nötigen Satelliten gut empfangen werden. | <img src="docs/bilder/uhr.png" width="360"><br>**Uhr** – die Landschaft wechselt mit der Tageszeit. |
-| <img src="docs/bilder/wecker.png" width="360"><br>**Wecker** – klingelt mit Bild und Ton, `S` schlummert fünf Minuten. | <img src="docs/bilder/musik.png" width="360"><br>**Musik** – spielt MP3, WAV und FLAC von der SD-Karte (Ordner `/Musik`). |
+| <img src="docs/bilder/wecker.png" width="360"><br>**Wecker** – klingelt mit Bild und Ton, `S` schlummert fünf Minuten. | <img src="docs/bilder/musik.png" width="360"><br>**Musik** – spielt MP3, WAV und FLAC von der SD-Karte (Ordner `/Musik`). Krümel hüpft dazu auf dem Equalizer. |
 | <img src="docs/bilder/buddy.png" width="360"><br>**Buddy-Seite** – Krümel in seinem Zimmer, mit Level, Erfahrung, Hunger und Laune. Füttern mit `F`, streicheln mit `S`. | <img src="docs/bilder/trophaeen.png" width="360"><br>**Trophäen** – für jeden Bereich gibt es einen Pokal. |
 | <img src="docs/bilder/geheimraum.png" width="360"><br>**Krümels Geheimraum** – ab Level 4: Gurkenfangen-Spiel, Fundstücke und Tagebuch. | <img src="docs/bilder/system.png" width="360"><br>**System** – Version, freier Speicher, Laufzeit, Akku und Update von der SD-Karte. |
 | <img src="docs/bilder/einstellungen.png" width="360"><br>**Einstellungen** – links die Einstellung, rechts der Wert. Gelb = an, dunkel = aus. | <img src="docs/bilder/hell_menue.png" width="360"><br>**Farbschema „Hell“** – ruhiges Grau mit Stahlblau, umschaltbar unter Einstellungen > Farben. |
@@ -87,8 +87,8 @@ The whole firmware can be switched to English (Settings → Language). Only Krü
 
 </details>
 
-Die Bilder sind am PC mit dem echten Programmcode der Firmware gezeichnet. Sie zeigen den aktuellen Stand
-hier im Repository. Das neue Aussehen ist im Release v1.3 noch nicht enthalten, es kommt mit der nächsten Version.
+Die Bilder sind am PC mit dem echten Programmcode der Firmware gezeichnet. Sie zeigen das Aussehen
+ab Version 1.4.
 
 ## Scope / Nutzung
 Alle Funk- und Sicherheitsfunktionen sind für **autorisierte Tests an eigener Hardware und eigenen Netzen** sowie zu **Lernzwecken** gedacht. Der Betrieb bestimmter Sendefunktionen kann je nach Land rechtlich eingeschränkt sein.
